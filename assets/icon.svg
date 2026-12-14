@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2A3350"/>
+      <stop offset="1" stop-color="#141927"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD27A"/>
+      <stop offset="1" stop-color="#F0A43A"/>
+    </linearGradient>
+  </defs>
+  <rect x="64" y="64" width="896" height="896" rx="216" fill="url(#bg)"/>
+  <!-- stylised kestrel in a stoop: two swept wings meeting at a point -->
+  <path d="M300 300 L560 540 L470 760 Z" fill="#9FB0D8" opacity="0.9"/>
+  <path d="M300 300 L760 420 L560 540 Z" fill="url(#wing)"/>
+  <path d="M560 540 L760 420 L720 640 Z" fill="#E08A2E"/>
+</svg>

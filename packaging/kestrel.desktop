@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kestrel
+GenericName=Game Launcher
+Comment=Play your games with managed Proton, playtime tracking and save backups
+Exec=kestrel %U
+Icon=kestrel
+Terminal=false
+Categories=Game;
+Keywords=games;proton;wine;launcher;steam;gog;
+StartupWMClass=kestrel

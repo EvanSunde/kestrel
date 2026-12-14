@@ -1,0 +1,35 @@
+# Prebuilt Kestrel package. Install with: sudo pacman -U kestrel-bin-*.pkg.tar.zst
+pkgname=kestrel-bin
+pkgver=0.3.1
+pkgrel=1
+pkgdesc="Game launcher for Linux: managed GE-Proton, per-game prefixes, playtime stats, save backups, Big Picture mode"
+arch=('x86_64')
+url="https://github.com/EvanSunde/kestrel"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'glib2' 'cairo' 'gdk-pixbuf2' 'dbus' 'systemd-libs' 'xz' 'glibc' 'gcc-libs' 'hicolor-icon-theme' 'pango' 'at-spi2-core' 'librsvg')
+optdepends=(
+  'umu-launcher: run Proton inside the Steam Runtime with protonfixes (recommended)'
+  'gamemode: CPU/GPU performance mode while playing'
+  'lib32-gamemode: GameMode for 32-bit games'
+  'mangohud: performance overlay'
+  'lib32-mangohud: MangoHud for 32-bit games'
+  'gamescope: SteamOS micro-compositor (upscaling, HDR, frame limiting)'
+  'winetricks: install Windows components into a game prefix'
+  'lib32-vulkan-icd-loader: required by many 32-bit Windows games'
+  'steam: launch installed Steam games and use Valve Proton builds'
+)
+provides=('kestrel')
+conflicts=('kestrel' 'kestrel-git')
+options=('!strip' '!debug')
+source=('kestrel' 'kestrel.desktop' '32x32.png' '128x128.png' '128x128@2x.png' 'icon.svg' 'LICENSE')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -Dm755 kestrel "$pkgdir/usr/bin/kestrel"
+  install -Dm644 kestrel.desktop "$pkgdir/usr/share/applications/kestrel.desktop"
+  install -Dm644 32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/kestrel.png"
+  install -Dm644 128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/kestrel.png"
+  install -Dm644 128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/kestrel.png"
+  install -Dm644 icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kestrel.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

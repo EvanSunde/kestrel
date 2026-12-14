@@ -1,0 +1,244 @@
+import { api, on, type Game, type ReleaseInfo, type RunnerProgress, type RunningInfo, type Settings, type Backup } from "./api";
+
+export type View =
+  | { name: "library" }
+  | { name: "game"; id: number; tab?: string }
+  | { name: "stats" }
+  | { name: "runners" }
+  | { name: "settings" };
+
+export interface Toast { id: number; text: string; kind: "info" | "error" | "success"; action?: { label: string; run: () => void } }
+
+/** UI state that survives switching sections (and restarts, via localStorage). */
+export interface UiState {
+  libFilter: string;
+  libSort: "title" | "recent" | "playtime" | "added" | "release";
+  libGenre: string;
+  statsRange: number;
+  settingsCat: string;
+  runnersSource: string;
+  gameTab: Record<string, string>;
+  bpTab: string;
+  bpGameId: number | null;
+  scroll: Record<string, number>;
+}
+
+const UI_KEY = "kestrel.ui.v1";
+function loadUi(): UiState {
+  const d: UiState = { libFilter: "all", libSort: "recent", libGenre: "", statsRange: 30, settingsCat: "library", runnersSource: "ge", gameTab: {}, bpTab: "recent", bpGameId: null, scroll: {} };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(UI_KEY) ?? "{}") }; } catch { return d; }
+}
+
+export function viewKey(v: View): string { return v.name === "game" ? `game:${v.id}` : v.name; }
+
+export interface ConfirmOpts { title: string; body?: string; confirm?: string; danger?: boolean; check?: string }
+
+type Dialog =
+  | { kind: "add" }
+  | { kind: "match"; id: number }
+  | { kind: "confirm"; opts: ConfirmOpts; resolve: (v: { ok: boolean; checked: boolean }) => void }
+  | null;
+
+class AppState {
+  games = $state<Game[]>([]);
+  settings = $state<Settings | null>(null);
+  running = $state<Record<number, RunningInfo>>({});
+  view = $state<View>({ name: "library" });
+  bigPicture = $state(false);
+  scanning = $state(false);
+  meta = $state<{ done: number; total: number; title: string } | null>(null);
+  artV = $state<Record<number, number>>({});
+  toasts = $state<Toast[]>([]);
+  progress = $state<Record<string, RunnerProgress>>({});
+  update = $state<ReleaseInfo | null>(null);
+  noRunner = $state(false);
+  dialog = $state<Dialog>(null);
+  now = $state(Math.floor(Date.now() / 1000));
+  search = $state("");
+  ready = $state(false);
+  ui = $state<UiState>(loadUi());
+  /** The main scrolling area, registered by App so we can remember positions per section. */
+  scroller: HTMLElement | null = null;
+  private history: View[] = [];
+  private toastId = 0;
+
+  byId(id: number) { return this.games.find((g) => g.id === id); }
+
+  private rememberScroll() {
+    if (this.scroller) this.ui.scroll[viewKey(this.view)] = Math.round(this.scroller.scrollTop);
+  }
+
+  go(v: View) {
+    if (JSON.stringify(v) === JSON.stringify(this.view)) return;
+    this.rememberScroll();
+    // Opening a game from a list starts at its top; returning to a section restores where you were.
+    if (v.name === "game") delete this.ui.scroll[viewKey(v)];
+    this.history.push($state.snapshot(this.view) as View);
+    if (this.history.length > 30) this.history.shift();
+    this.view = v;
+  }
+
+  back(): boolean {
+    this.rememberScroll();
+    const prev = this.history.pop();
+    if (prev) { this.view = prev; return true; }
+    if (this.view.name !== "library") { this.view = { name: "library" }; return true; }
+    return false;
+  }
+
+  toast(text: string, kind: Toast["kind"] = "info", action?: Toast["action"]) {
+    const id = ++this.toastId;
+    this.toasts.push({ id, text, kind, action });
+    setTimeout(() => this.dismiss(id), kind === "error" ? 9000 : action ? 12000 : 4500);
+  }
+  dismiss(id: number) { this.toasts = this.toasts.filter((t) => t.id !== id); }
+
+  confirm(opts: ConfirmOpts): Promise<{ ok: boolean; checked: boolean }> {
+    return new Promise((resolve) => { this.dialog = { kind: "confirm", opts, resolve }; });
+  }
+
+  async refresh() { this.games = await api.games(); }
+
+  async refreshGame(id: number) {
+    try {
+      const g = await api.game(id);
+      const i = this.games.findIndex((x) => x.id === id);
+      if (i >= 0) this.games[i] = g; else this.games.push(g);
+      this.artV[id] = (this.artV[id] ?? 0) + 1;
+    } catch { /* deleted */ }
+  }
+
+  async save(g: Game) {
+    const n = await api.updateGame($state.snapshot(g) as Game);
+    const i = this.games.findIndex((x) => x.id === n.id);
+    if (i >= 0) this.games[i] = n;
+    return n;
+  }
+
+  async saveSettings(s: Settings) {
+    await api.saveSettings($state.snapshot(s) as Settings);
+    this.settings = s;
+    this.applyAccent();
+  }
+
+  applyAccent() {
+    const a = this.settings?.accent || "#F2B544";
+    document.documentElement.style.setProperty("--accent", a);
+  }
+
+  /** Point a game at its executable again (moved or not-installed games). */
+  async locate(id: number) {
+    const g = this.byId(id);
+    if (!g) return;
+    const { pickFile } = await import("./api");
+    const f = await pickFile(undefined, `Where is ${g.title}'s executable?`);
+    if (!f) return;
+    const dir = f.substring(0, f.lastIndexOf("/"));
+    const kind = f.toLowerCase().endsWith(".exe") ? "windows" : g.kind === "steam" ? "native" : g.kind;
+    await this.save({ ...g, exe: f, kind, work_dir: dir, install_dir: g.install_dir || dir, uninstalled: false });
+    await this.refreshGame(id);
+    this.toast(`${g.title} is ready to play`, "success");
+  }
+
+  async play(id: number) {
+    if (this.running[id]) { this.toast("Already running"); return; }
+    const g0 = this.byId(id);
+    if (g0 && !g0.installed) {
+      this.toast(`${g0.title} isn't installed`, "info", { label: "Locate…", run: () => this.locate(id) });
+      return;
+    }
+    try {
+      const info = await api.launch(id);
+      this.running[id] = info;
+      const g = this.byId(id);
+      this.toast(`Starting ${g?.title ?? "game"}…`);
+    } catch (e) {
+      this.toast(String(e), "error");
+    }
+  }
+
+  async stop(id: number) {
+    try { await api.stop(id); } catch (e) { this.toast(String(e), "error"); }
+  }
+
+  async scan() {
+    this.scanning = true;
+    try {
+      const r = await api.scan();
+      await this.refresh();
+      if (r.added.length) this.toast(`Added ${r.added.length} game${r.added.length > 1 ? "s" : ""}`, "success");
+      else this.toast("No new games found");
+    } catch (e) { this.toast(String(e), "error"); }
+    finally { this.scanning = false; }
+  }
+
+  async init() {
+    this.settings = await api.settings();
+    this.applyAccent();
+    if (this.settings.library_start !== "last") this.ui.libFilter = this.settings.library_start;
+    this.ui.scroll = {};
+    $effect.root(() => {
+      $effect(() => {
+        const snap = JSON.stringify(this.ui);
+        try { localStorage.setItem(UI_KEY, snap); } catch { /* storage full or disabled */ }
+      });
+    });
+    await this.refresh();
+    const r = await api.running();
+    for (const [k, v] of Object.entries(r)) this.running[Number(k)] = v;
+    const flags = await api.startupFlags().catch(() => null);
+    if (this.settings.start_in_big_picture || flags?.big_picture) this.bigPicture = true;
+    on("open-big-picture", () => (this.bigPicture = true));
+    this.ready = true;
+    setInterval(() => (this.now = Math.floor(Date.now() / 1000)), 1000);
+
+    on("library-changed", () => this.refresh());
+    on<number>("game-updated", (id) => this.refreshGame(id));
+    on<boolean>("scan-state", (s) => (this.scanning = s));
+    on<{ done: number; total: number; title: string }>("metadata-progress", (p) => {
+      this.meta = p.done >= p.total ? null : p;
+    });
+    on<RunningInfo>("game-started", (i) => (this.running[i.game_id] = i));
+    on<{ game_id: number; duration: number; tool: boolean }>("game-stopped", (e) => {
+      delete this.running[e.game_id];
+      this.refreshGame(e.game_id);
+      const g = this.byId(e.game_id);
+      if (!e.tool && g && e.duration >= 60) this.toast(`${g.title}: played ${Math.round(e.duration / 60)} min`, "success");
+      if (!e.tool && g && e.duration < 8) this.toast(`${g.title} closed right away. Check the log for errors.`, "error", { label: "Open log", run: () => this.go({ name: "game", id: g.id, tab: "logs" }) });
+    });
+    on<RunnerProgress>("runner-progress", (p) => {
+      this.progress[p.tag] = p;
+      if (p.stage === "done") setTimeout(() => delete this.progress[p.tag], 1500);
+    });
+    on<ReleaseInfo>("runner-update-available", (r) => {
+      this.update = r;
+      this.toast(`${r.tag} is available`, "info", { label: "Install", run: () => this.installUpdate() });
+    });
+    on<string>("runner-updated", (tag) => this.toast(`Updated to ${tag} and set it as default`, "success"));
+    on("no-runner", () => (this.noRunner = true));
+    on("runners-changed", async () => { this.settings = await api.settings(); this.noRunner = false; });
+    on<string[]>("auto-added", (titles) => this.toast(`New: ${titles.slice(0, 3).join(", ")}${titles.length > 3 ? ` +${titles.length - 3}` : ""}`, "success"));
+    on<Backup>("backup-created", (b) => {
+      const g = this.byId(b.game_id);
+      this.toast(`Saves backed up${g ? ` for ${g.title}` : ""}`, "success");
+    });
+    on<string>("toast-error", (t) => this.toast(t, "error"));
+    on<{ game_id: number; found: boolean }>("installer-finished", (e) => {
+      const g = this.byId(e.game_id);
+      if (e.found) this.toast(`${g?.title ?? "Game"} installed`, "success", { label: "Open", run: () => this.go({ name: "game", id: e.game_id }) });
+      else this.toast("Installer finished, but no game executable was found. Set it in the game's Launch tab.", "error", { label: "Open", run: () => this.go({ name: "game", id: e.game_id, tab: "launch" }) });
+    });
+  }
+
+  async installUpdate() {
+    if (!this.update) return;
+    const r = this.update;
+    try {
+      await api.installRunner($state.snapshot(r) as ReleaseInfo, true);
+      this.toast(`${r.tag} installed and set as default`, "success");
+      this.update = null;
+    } catch (e) { this.toast(String(e), "error"); }
+  }
+}
+
+export const app = new AppState();

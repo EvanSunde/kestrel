@@ -1,0 +1,58 @@
+# Maintainer: you <you@example.com>
+# Builds the latest commit. To publish on the AUR, point `url`/`source` at your public repository.
+pkgname=kestrel-git
+_pkgname=kestrel
+pkgver=0.3.1
+pkgrel=1
+pkgdesc="Game launcher for Linux: managed GE-Proton, per-game prefixes, playtime stats, save backups, Big Picture mode"
+arch=('x86_64')
+url="https://github.com/EvanSunde/kestrel"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'librsvg' 'systemd-libs' 'hicolor-icon-theme')
+makedepends=('git' 'cargo' 'nodejs' 'npm')
+optdepends=(
+  'umu-launcher: run Proton inside the Steam Runtime with protonfixes (recommended)'
+  'gamemode: CPU/GPU performance mode while playing'
+  'lib32-gamemode: GameMode for 32-bit games'
+  'mangohud: performance overlay'
+  'lib32-mangohud: MangoHud for 32-bit games'
+  'gamescope: SteamOS micro-compositor (upscaling, HDR, frame limiting)'
+  'winetricks: install Windows components into a game prefix'
+  'lib32-vulkan-icd-loader: required by many 32-bit Windows games'
+  'steam: launch installed Steam games and use Valve Proton builds'
+)
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+options=('!lto' '!debug')
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  printf "%s.r%s.%s" "$(grep -m1 '"version"' package.json | cut -d'"' -f4)" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+prepare() {
+  cd "$_pkgname"
+  export CARGO_HOME="$srcdir/cargo-home"
+  npm ci --no-audit --no-fund
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')" --manifest-path src-tauri/Cargo.toml
+}
+
+build() {
+  cd "$_pkgname"
+  export CARGO_HOME="$srcdir/cargo-home"
+  npx tauri build --no-bundle -- --frozen
+}
+
+package() {
+  cd "$_pkgname"
+  install -Dm755 src-tauri/target/release/kestrel "$pkgdir/usr/bin/kestrel"
+  install -Dm644 packaging/kestrel.desktop "$pkgdir/usr/share/applications/kestrel.desktop"
+  for s in 32x32 128x128; do
+    install -Dm644 "src-tauri/icons/$s.png" "$pkgdir/usr/share/icons/hicolor/$s/apps/kestrel.png"
+  done
+  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/kestrel.png"
+  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kestrel.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

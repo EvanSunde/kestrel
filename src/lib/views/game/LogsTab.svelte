@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import { Copy, FolderOpen, RefreshCw } from "@lucide/svelte";
   import { api, openPath, type Game } from "../../api";
   import { app } from "../../state.svelte";
@@ -13,9 +13,11 @@
     text = await api.readLog(game.id);
     if (follow) { await tick(); pre?.scrollTo({ top: pre.scrollHeight }); }
   }
-  onMount(() => {
-    load();
-    const t = setInterval(() => { if (app.running[game.id]) load(); }, 2000);
+  $effect(() => {
+    const running = app.running[game.id];
+    load(); // Include the final log lines when the game exits.
+    if (!running) return;
+    const t = setInterval(load, 2000);
     return () => clearInterval(t);
   });
 

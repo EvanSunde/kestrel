@@ -87,17 +87,21 @@ fn wine_runners(out: &mut Vec<Runner>) {
 
 /// Natural-ish version compare so GE-Proton10-3 < GE-Proton10-20.
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    let re = regex::Regex::new(r"\d+|\D+").unwrap();
-    let ta: Vec<&str> = re.find_iter(a).map(|m| m.as_str()).collect();
-    let tb: Vec<&str> = re.find_iter(b).map(|m| m.as_str()).collect();
-    for (x, y) in ta.iter().zip(tb.iter()) {
-        let o = match (x.parse::<u64>(), y.parse::<u64>()) {
+    static PARTS: once_cell::sync::Lazy<regex::Regex> =
+        once_cell::sync::Lazy::new(|| regex::Regex::new(r"\d+|\D+").unwrap());
+    let mut left = PARTS.find_iter(a);
+    let mut right = PARTS.find_iter(b);
+    loop {
+        let (x, y) = match (left.next(), right.next()) {
+            (Some(x), Some(y)) => (x.as_str(), y.as_str()),
+            (x, y) => return x.is_some().cmp(&y.is_some()),
+        };
+        let order = match (x.parse::<u64>(), y.parse::<u64>()) {
             (Ok(i), Ok(j)) => i.cmp(&j),
             _ => x.cmp(y),
         };
-        if o != std::cmp::Ordering::Equal { return o; }
+        if !order.is_eq() { return order; }
     }
-    ta.len().cmp(&tb.len())
 }
 
 pub fn list() -> Vec<Runner> {

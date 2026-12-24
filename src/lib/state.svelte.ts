@@ -179,6 +179,13 @@ class AppState {
     this.ui.scroll = {};
     $effect.root(() => {
       $effect(() => {
+        if (!Object.keys(this.running).length) return;
+        const updateClock = () => { this.now = Math.floor(Date.now() / 1000); };
+        updateClock();
+        const timer = setInterval(updateClock, 1000);
+        return () => clearInterval(timer);
+      });
+      $effect(() => {
         const snap = JSON.stringify(this.ui);
         try { localStorage.setItem(UI_KEY, snap); } catch { /* storage full or disabled */ }
       });
@@ -190,7 +197,6 @@ class AppState {
     if (this.settings.start_in_big_picture || flags?.big_picture) this.bigPicture = true;
     on("open-big-picture", () => (this.bigPicture = true));
     this.ready = true;
-    setInterval(() => (this.now = Math.floor(Date.now() / 1000)), 1000);
 
     on("library-changed", () => this.refresh());
     on<number>("game-updated", (id) => this.refreshGame(id));

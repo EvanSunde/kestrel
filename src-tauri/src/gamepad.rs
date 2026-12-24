@@ -50,12 +50,23 @@ pub fn spawn(app: AppHandle) {
         let mut held: HashMap<&'static str, Instant> = HashMap::new();
         let mut stick: Option<&'static str> = None;
         loop {
-            while let Some(ev) = gilrs.next_event_blocking(Some(Duration::from_millis(16))) {
-                let state = app.state::<AppState>();
-                let game_running = state.running.lock().values().any(|r| !r.tool);
-                let focused = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+            // Sleep until input or the next held direction needs repeating.
+            let timeout = held.values().min().map(|next| next.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)));
+            let event = gilrs.next_event_blocking(timeout);
+            if event.is_none() && held.is_empty() { continue; }
+            let game_running = app.state::<AppState>().running.lock().values().any(|r| !r.tool);
+            let focused = !game_running && app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
+            if !focused {
+                held.clear();
+                stick = None;
+            }
+            if let Some(ev) = event {
                 match ev.event {
-                    EventType::Connected | EventType::Disconnected => { let _ = app.emit("gamepads-changed", ()); }
+                    EventType::Connected | EventType::Disconnected => {
+                        held.clear();
+                        stick = None;
+                        let _ = app.emit("gamepads-changed", ());
+                    }
                     EventType::ButtonPressed(b, _) => {
                         let Some(n) = name(b) else { continue };
                         if n == "guide" && !game_running {
@@ -63,13 +74,13 @@ pub fn spawn(app: AppHandle) {
                             let _ = app.emit("gamepad", PadEvent { button: n, repeat: false });
                             continue;
                         }
-                        if !focused || game_running { continue; }
+                        if !focused { continue; }
                         let _ = app.emit("gamepad", PadEvent { button: n, repeat: false });
                         if matches!(n, "up" | "down" | "left" | "right") { held.insert(n, Instant::now() + REPEAT_DELAY); }
                     }
                     EventType::ButtonReleased(b, _) => { if let Some(n) = name(b) { held.remove(n); } }
                     EventType::AxisChanged(axis, v, _) => {
-                        if !focused || game_running { stick = None; continue; }
+                        if !focused { continue; }
                         let dir = match axis {
                             Axis::LeftStickX if v > 0.6 => Some("right"),
                             Axis::LeftStickX if v < -0.6 => Some("left"),

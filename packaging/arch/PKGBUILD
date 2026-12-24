@@ -2,7 +2,7 @@
 # Builds the latest commit. To publish on the AUR, point `url`/`source` at your public repository.
 pkgname=kestrel-launcher-git
 _pkgname=kestrel-launcher
-pkgver=0.3.1
+pkgver=0.3.2
 pkgrel=1
 pkgdesc="Game launcher for Linux: managed GE-Proton, per-game prefixes, playtime stats, save backups, Big Picture mode"
 arch=('x86_64')

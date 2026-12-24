@@ -111,7 +111,7 @@ sudo pacman -S umu-launcher gamemode lib32-gamemode mangohud lib32-mangohud game
 
 ## One-click install for others
 
-Push a tag (`git tag v0.1.0 && git push --tags`). `.github/workflows/release.yml` builds an **AppImage**, **.deb** and **.rpm** and attaches them to a draft GitHub release. The AppImage runs on any distro: download, `chmod +x`, run.
+Push a tag (`git tag v0.1.0 && git push --tags`). `.github/workflows/release.yml` builds the **Arch package**, **AppImage**, **.deb** and **.rpm** and attaches them with SHA-256 checksums to a draft GitHub release. The AppImage runs on any distro: download, `chmod +x`, run.
 
 ## Develop
 

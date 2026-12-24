@@ -1,4 +1,4 @@
-# Push a tag like v0.2.0 to build AppImage, .deb and .rpm and attach them to a draft GitHub release.
+# Push a version tag to prepare a draft Linux release for review.
 name: Release
 on:
   push:
@@ -10,13 +10,14 @@ permissions:
 
 jobs:
   linux:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: System dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libudev-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libudev-dev libayatana-appindicator3-dev patchelf
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
@@ -25,11 +26,44 @@ jobs:
       - run: npm ci
       - name: Test backend
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
-      - uses: tauri-apps/tauri-action@v0
+      - name: Build launcher
+        run: npm run tauri build -- --no-bundle
+      - name: Package and check the Arch binary
+        run: |
+          mkdir arch
+          cp packaging/arch/PKGBUILD-bin arch/PKGBUILD
+          cp src-tauri/target/release/kestrel packaging/kestrel.desktop LICENSE assets/icon.svg arch/
+          cp src-tauri/icons/{32x32,128x128,128x128@2x}.png arch/
+          docker run --rm --network none -v "$PWD/arch:/pkg" archlinux:base-devel bash -euc '
+            useradd -m builder
+            mkdir /build
+            cp /pkg/* /build/
+            chown -R builder:builder /build
+            cd /build
+            runuser -u builder -- makepkg --nodeps --noconfirm
+            pacman -Udd --noconfirm ./*.pkg.tar.zst
+            pacman -Qkk kestrel-launcher-bin
+            cp ./*.pkg.tar.zst /pkg/
+          '
+          test -f arch/kestrel-launcher-bin-"${GITHUB_REF_NAME#v}"-*-x86_64.pkg.tar.zst
+      - name: Stage Arch package in the draft release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Kestrel ${{ github.ref_name }}
-          releaseDraft: true
-          args: --bundles appimage,deb,rpm
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Kestrel ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft)" = true
+          cd arch
+          sha256sum *.pkg.tar.zst > SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" *.pkg.tar.zst SHA256SUMS --clobber
+      - name: Bundle other Linux formats
+        run: npm run tauri bundle -- --bundles appimage,deb,rpm
+      - name: Attach bundles and checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp src-tauri/target/release/bundle/{appimage/*.AppImage,deb/*.deb,rpm/*.rpm} arch/
+          cd arch
+          sha256sum *.pkg.tar.zst *.AppImage *.deb *.rpm > SHA256SUMS
+          gh release upload "$GITHUB_REF_NAME" *.AppImage *.deb *.rpm SHA256SUMS --clobber

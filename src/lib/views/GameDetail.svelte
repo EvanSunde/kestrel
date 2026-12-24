@@ -40,12 +40,11 @@
 
   const runnerName = $derived.by(() => {
     if (!game || game.kind !== "windows") return game?.kind === "steam" ? "Steam" : "Native";
-    const want = game.runner || app.settings?.default_runner || "";
-    return runners.find((r) => r.id === want)?.name ?? runners.find((r) => r.name.startsWith("GE-Proton"))?.name ?? runners[0]?.name ?? "No Proton";
+    return runners.find((r) => r.id === game.runner)?.name ?? runners.find((r) => r.id === app.settings?.default_runner)?.name ?? runners.find((r) => r.name.startsWith("GE-Proton"))?.name ?? runners[0]?.name ?? "No Proton";
   });
 
   onMount(() => {
-    api.runners().then((r) => (runners = r));
+    api.runners().then((r) => (runners = r.filter((runner) => runner.compatible)));
     return pushHandler((b) => {
       if (b === "b") { app.back(); return true; }
       if (b === "x" && !running) { app.play(id); return true; }

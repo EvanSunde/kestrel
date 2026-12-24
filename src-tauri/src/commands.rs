@@ -262,7 +262,7 @@ pub fn create_desktop_entry(state: State<AppState>, id: i64) -> Result<String> {
 // ---------- runners ----------
 
 #[tauri::command]
-pub fn list_runners() -> Vec<Runner> { runners::list() }
+pub fn list_runners() -> Vec<Runner> { runners::inventory() }
 
 #[tauri::command]
 pub fn runner_sources() -> Vec<(String, String)> { runners::SOURCES.iter().map(|s| (s.id.to_string(), s.label.to_string())).collect() }
@@ -274,8 +274,16 @@ pub async fn runner_releases(app: AppHandle, source: String, force: bool) -> Res
 }
 
 #[tauri::command]
-pub async fn install_runner(app: AppHandle, release: ReleaseInfo, make_default: bool) -> Result<String> {
-    let id = runners::install(&app, release).await?;
+pub fn cancel_runner_download(tag: String) { runners::cancel(&tag); }
+
+#[tauri::command]
+pub async fn install_runner(app: AppHandle, source: String, tag: String, make_default: bool) -> Result<Option<String>> {
+    // Only download the host-compatible asset chosen from GitHub metadata.
+    let db = app.state::<AppState>().db.clone();
+    let release = runners::releases(&db, &source, false).await?.into_iter()
+        .find(|r| r.tag == tag)
+        .ok_or_else(|| crate::error::Error::Msg("Release unavailable for this CPU. Refresh the list.".into()))?;
+    let Some(id) = runners::install(&app, release).await? else { return Ok(None) };
     if make_default {
         let state = app.state::<AppState>();
         let mut s = state.settings.read().clone();
@@ -284,7 +292,7 @@ pub async fn install_runner(app: AppHandle, release: ReleaseInfo, make_default: 
         *state.settings.write() = s;
     }
     let _ = app.emit("runners-changed", ());
-    Ok(id)
+    Ok(Some(id))
 }
 
 #[tauri::command]

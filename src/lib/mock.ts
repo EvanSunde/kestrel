@@ -84,13 +84,13 @@ function overview(range: number): Overview {
 }
 
 const runners: Runner[] = [
-  { id: "managed:GE-Proton10-26", name: "GE-Proton10-26", path: "/home/you/.local/share/kestrel/runners/GE-Proton10-26", source: "managed", removable: true, kind: "proton" },
-  { id: "managed:GE-Proton10-25", name: "GE-Proton10-25", path: "/home/you/.local/share/kestrel/runners/GE-Proton10-25", source: "managed", removable: true, kind: "proton" },
-  { id: "steam:Proton - Experimental", name: "Proton - Experimental", path: "/home/you/.local/share/Steam/steamapps/common/Proton - Experimental", source: "steam", removable: false, kind: "proton" },
-  { id: "steam:Proton 10.0", name: "Proton 10.0", path: "/home/you/.local/share/Steam/steamapps/common/Proton 10.0", source: "steam", removable: false, kind: "proton" },
-  { id: "wine:system", name: "System Wine (wine-10.20 (Staging))", path: "/usr", source: "system", removable: false, kind: "wine" },
+  { id: "managed:GE-Proton10-26", name: "GE-Proton10-26", path: "/home/you/.local/share/kestrel/runners/GE-Proton10-26", source: "managed", removable: true, compatible: true, kind: "proton" },
+  { id: "managed:GE-Proton10-25", name: "GE-Proton10-25", path: "/home/you/.local/share/kestrel/runners/GE-Proton10-25", source: "managed", removable: true, compatible: true, kind: "proton" },
+  { id: "steam:Proton - Experimental", name: "Proton - Experimental", path: "/home/you/.local/share/Steam/steamapps/common/Proton - Experimental", source: "steam", removable: false, compatible: true, kind: "proton" },
+  { id: "steam:Proton 10.0", name: "Proton 10.0", path: "/home/you/.local/share/Steam/steamapps/common/Proton 10.0", source: "steam", removable: false, compatible: true, kind: "proton" },
+  { id: "wine:system", name: "System Wine (wine-10.20 (Staging))", path: "/usr", source: "system", removable: false, compatible: true, kind: "wine" },
 ];
-const rel = (n: number, inst: boolean): ReleaseInfo => ({ source: "ge", tag: `GE-Proton10-${n}`, name: `GE-Proton10-${n}`, published_at: new Date(Date.now() - (28 - n) * 12 * day * 1000).toISOString(), asset_url: "", asset_name: `GE-Proton10-${n}.tar.gz`, size: 512_000_000 + n * 1_000_000, checksum_url: null, installed: inst, notes_url: "https://github.com/GloriousEggroll/proton-ge-custom/releases" });
+const rel = (n: number, inst: boolean): ReleaseInfo => ({ source: "ge", tag: `GE-Proton10-${n}`, name: `GE-Proton10-${n}`, published_at: new Date(Date.now() - (28 - n) * 12 * day * 1000).toISOString(), asset_url: "", asset_name: `GE-Proton10-${n}.tar.gz`, size: 512_000_000 + n * 1_000_000, checksum_url: "", partial_size: 0, installed: inst, notes_url: "https://github.com/GloriousEggroll/proton-ge-custom/releases" });
 
 const listeners = new Map<string, ((p: unknown) => void)[]>();
 export function listen(event: string, cb: (p: unknown) => void) {

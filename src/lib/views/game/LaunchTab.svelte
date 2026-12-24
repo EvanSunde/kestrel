@@ -44,7 +44,7 @@
   const kindLabel = $derived(({ windows: "Windows game", native: "Linux game", steam: "Steam game" } as const)[draft.kind]);
 
   const gameSum = $derived(draft.kind === "steam" ? `Steam app ${draft.steam_appid ?? "?"}` : draft.exe ? `${kindLabel}, ${file(draft.exe)}${draft.args ? ", with arguments" : ""}` : "No executable set");
-  const protonSum = $derived(`${draft.runner ? runners.find((r) => r.id === draft.runner)?.name ?? draft.runner : `${defaultRunner} (default)`}, ${draft.prefix ? "its own prefix folder" : s.prefix_mode === "shared" ? "shared prefix" : "separate prefix"}`);
+  const protonSum = $derived(`${draft.runner ? runners.find((r) => r.id === draft.runner)?.name ?? `${defaultRunner} (fallback)` : `${defaultRunner} (default)`}, ${draft.prefix ? "its own prefix folder" : s.prefix_mode === "shared" ? "shared prefix" : "separate prefix"}`);
   const gsOn = $derived(on(L.gamescope, d.gamescope));
   const gsOpts = $derived(L.gamescope_opts ?? d.gamescope_opts);
   const gsSum = $derived.by(() => {
@@ -155,6 +155,9 @@
             <span>Runs with</span>
             <select class="input" bind:value={draft.runner}>
               <option value="">Default ({defaultRunner})</option>
+              {#if draft.runner && !runners.some((r) => r.id === draft.runner)}
+                <option disabled value={draft.runner}>Unavailable · using {defaultRunner}</option>
+              {/if}
               {#each runners as r}<option value={r.id}>{r.name}{r.source === "steam" ? " (Steam)" : r.source === "system" && r.kind === "proton" ? " (system)" : ""}</option>{/each}
             </select>
             <small>{runners.find((r) => r.id === (draft.runner || s.default_runner))?.kind === "wine" ? (s.wine_auto_dxvk ? "System Wine: DXVK and VKD3D-Proton are installed into the prefix on first launch." : "System Wine: DXVK isn't set up automatically (see Settings).") : "Proton sets up DXVK, VKD3D-Proton and the prefix on first launch."}</small>

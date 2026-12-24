@@ -1,4 +1,4 @@
-import { api, on, type Game, type ReleaseInfo, type RunnerProgress, type RunningInfo, type Settings, type Backup } from "./api";
+import { api, on, pickFile, type Game, type ReleaseInfo, type RunnerProgress, type RunningInfo, type Settings, type Backup } from "./api";
 
 export type View =
   | { name: "library" }
@@ -49,7 +49,8 @@ class AppState {
   meta = $state<{ done: number; total: number; title: string } | null>(null);
   artV = $state<Record<number, number>>({});
   toasts = $state<Toast[]>([]);
-  progress = $state<Record<string, RunnerProgress>>({});
+  progress = $state<Record<string, RunnerProgress & { speed?: number }>>({});
+  runnerRevision = $state(0);
   update = $state<ReleaseInfo | null>(null);
   noRunner = $state(false);
   dialog = $state<Dialog>(null);
@@ -130,7 +131,6 @@ class AppState {
   async locate(id: number) {
     const g = this.byId(id);
     if (!g) return;
-    const { pickFile } = await import("./api");
     const f = await pickFile(undefined, `Where is ${g.title}'s executable?`);
     if (!f) return;
     const dir = f.substring(0, f.lastIndexOf("/"));
@@ -206,9 +206,24 @@ class AppState {
       if (!e.tool && g && e.duration >= 60) this.toast(`${g.title}: played ${Math.round(e.duration / 60)} min`, "success");
       if (!e.tool && g && e.duration < 8) this.toast(`${g.title} closed right away. Check the log for errors.`, "error", { label: "Open log", run: () => this.go({ name: "game", id: g.id, tab: "logs" }) });
     });
+    // Measure only new bytes in this attempt, excluding any resumed prefix.
+    const starts = new Map<string, { time: number; offset: number }>();
     on<RunnerProgress>("runner-progress", (p) => {
-      this.progress[p.tag] = p;
-      if (p.stage === "done") setTimeout(() => delete this.progress[p.tag], 1500);
+      if (p.stage !== "download") starts.delete(p.tag);
+      if (p.stage === "download") {
+        const time = performance.now();
+        const start = starts.get(p.tag);
+        if (!start || p.done < start.offset) starts.set(p.tag, { time, offset: p.done });
+        else if (time - start.time >= 1000) {
+          const speed = (p.done - start.offset) * 1000 / (time - start.time);
+          this.progress[p.tag] = { ...p, speed };
+          return;
+        }
+      }
+      if (p.stage === "done" || p.stage === "stopped") {
+        delete this.progress[p.tag];
+        if (p.stage === "stopped") this.runnerRevision++;
+      } else this.progress[p.tag] = p;
     });
     on<ReleaseInfo>("runner-update-available", (r) => {
       this.update = r;
@@ -216,7 +231,7 @@ class AppState {
     });
     on<string>("runner-updated", (tag) => this.toast(`Updated to ${tag} and set it as default`, "success"));
     on("no-runner", () => (this.noRunner = true));
-    on("runners-changed", async () => { this.settings = await api.settings(); this.noRunner = false; });
+    on("runners-changed", async () => { this.runnerRevision++; this.settings = await api.settings(); this.noRunner = false; });
     on<string[]>("auto-added", (titles) => this.toast(`New: ${titles.slice(0, 3).join(", ")}${titles.length > 3 ? ` +${titles.length - 3}` : ""}`, "success"));
     on<Backup>("backup-created", (b) => {
       const g = this.byId(b.game_id);
@@ -231,10 +246,11 @@ class AppState {
   }
 
   async installUpdate() {
-    if (!this.update) return;
+    if (!this.update || this.progress[this.update.tag]) return;
     const r = this.update;
     try {
-      await api.installRunner($state.snapshot(r) as ReleaseInfo, true);
+      const id = await api.installRunner(r, true);
+      if (id === null) return;
       this.toast(`${r.tag} installed and set as default`, "success");
       this.update = null;
     } catch (e) { this.toast(String(e), "error"); }

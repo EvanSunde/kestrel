@@ -511,6 +511,15 @@ mod launch_tests {
         let p = plan(&g, &s, None).unwrap();
         println!("{}", p.display());
         assert!(p.program.ends_with("GE-Proton10-99/proton"));
+        // An older Kestrel may have pinned the wrong architecture globally or per game.
+        let wrong_arch = if cfg!(target_arch = "aarch64") { "x86_64" } else { "aarch64" };
+        let wrong = format!("GE-Proton11-19-{wrong_arch}");
+        let bad = runner.parent().unwrap().join(&wrong);
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("proton"), "#!/bin/sh\n").unwrap();
+        s.default_runner = Some(format!("managed:{wrong}"));
+        g.runner = format!("managed:{wrong}");
+        assert_eq!(plan(&g, &s, None).unwrap().program, p.program);
         assert_eq!(&p.args[..2], &["waitforexitandrun".to_string(), "/games/hk/hollow_knight.exe".to_string()]);
         assert!(p.args.contains(&"-name x".to_string()));
         assert!(p.env.iter().any(|(k, v)| k == "WINE_FULLSCREEN_FSR" && v == "1"));

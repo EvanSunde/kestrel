@@ -1,7 +1,7 @@
 # Maintainer: you <you@example.com>
 # Builds the latest commit. To publish on the AUR, point `url`/`source` at your public repository.
-pkgname=kestrel-git
-_pkgname=kestrel
+pkgname=kestrel-launcher-git
+_pkgname=kestrel-launcher
 pkgver=0.3.1
 pkgrel=1
 pkgdesc="Game launcher for Linux: managed GE-Proton, per-game prefixes, playtime stats, save backups, Big Picture mode"
@@ -47,12 +47,12 @@ build() {
 
 package() {
   cd "$_pkgname"
-  install -Dm755 src-tauri/target/release/kestrel "$pkgdir/usr/bin/kestrel"
-  install -Dm644 packaging/kestrel.desktop "$pkgdir/usr/share/applications/kestrel.desktop"
+  install -Dm755 src-tauri/target/release/kestrel "$pkgdir/usr/bin/kestrel-launcher"
+  install -Dm644 packaging/kestrel.desktop "$pkgdir/usr/share/applications/kestrel-launcher.desktop"
   for s in 32x32 128x128; do
-    install -Dm644 "src-tauri/icons/$s.png" "$pkgdir/usr/share/icons/hicolor/$s/apps/kestrel.png"
+    install -Dm644 "src-tauri/icons/$s.png" "$pkgdir/usr/share/icons/hicolor/$s/apps/kestrel-launcher.png"
   done
-  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/kestrel.png"
-  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kestrel.svg"
+  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/kestrel-launcher.png"
+  install -Dm644 assets/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kestrel-launcher.svg"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

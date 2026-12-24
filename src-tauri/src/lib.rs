@@ -28,7 +28,7 @@ use state::AppState;
 
 const HELP: &str = "Kestrel — game launcher for Linux
 
-Usage: kestrel [options]
+Usage: {command} [options]
 
   -b, --big-picture     Open in Big Picture (fullscreen, controller-first)
   -f, --fullscreen      Open the normal interface fullscreen
@@ -106,13 +106,20 @@ async fn startup_tasks(app: AppHandle) {
                     let current = s.default_runner.clone().unwrap_or_default();
                     let follows_ge = current.is_empty() || current.contains("GE-Proton");
                     if s.auto_update_runner && follows_ge {
-                        if let Ok(id) = runners::install(&app, latest.clone()).await {
-                            let mut ns = state.settings.read().clone();
-                            ns.default_runner = Some(id);
-                            let _ = ns.save();
-                            *state.settings.write() = ns;
-                            let _ = app.emit("runner-updated", latest.tag.clone());
-                            let _ = app.emit("runners-changed", ());
+                        match runners::install(&app, latest.clone()).await {
+                            Ok(None) => {}
+                            Ok(Some(id)) => {
+                                let mut ns = state.settings.read().clone();
+                                ns.default_runner = Some(id);
+                                let _ = ns.save();
+                                *state.settings.write() = ns;
+                                let _ = app.emit("runner-updated", latest.tag.clone());
+                                let _ = app.emit("runners-changed", ());
+                            }
+                            Err(e) => {
+                                let _ = app.emit("toast-error", e.to_string());
+                                let _ = app.emit("runner-update-available", latest);
+                            }
                         }
                     } else {
                         let _ = app.emit("runner-update-available", latest);
@@ -137,8 +144,8 @@ async fn startup_tasks(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|a| a == "-h" || a == "--help") { print!("{HELP}"); return; }
-    if args.iter().any(|a| a == "-V" || a == "--version") { println!("kestrel {}", env!("CARGO_PKG_VERSION")); return; }
+    if args.iter().any(|a| a == "-h" || a == "--help") { print!("{}", HELP.replace("{command}", &args[0])); return; }
+    if args.iter().any(|a| a == "-V" || a == "--version") { println!("{} {}", args[0], env!("CARGO_PKG_VERSION")); return; }
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     paths::ensure_all();
     let db = db::Db::open().expect("failed to open the Kestrel database");
@@ -224,6 +231,7 @@ pub fn run() {
             commands::runner_sources,
             commands::runner_releases,
             commands::install_runner,
+            commands::cancel_runner_download,
             commands::remove_runner,
             commands::stats_overview,
             commands::game_stats,

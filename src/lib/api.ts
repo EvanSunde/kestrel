@@ -147,10 +147,10 @@ export interface Settings {
 }
 
 export interface RunningInfo { game_id: number; started_at: number; pgid: number; tool: boolean; prefix: string | null; runner: string | null }
-export interface Runner { id: string; name: string; path: string; source: "managed" | "steam" | "system"; removable: boolean; kind: "proton" | "wine" }
+export interface Runner { id: string; name: string; path: string; source: "managed" | "steam" | "system"; removable: boolean; compatible: boolean; kind: "proton" | "wine" }
 export interface Flags { big_picture: boolean; fullscreen: boolean; tray: boolean; launch: string | null }
-export interface ReleaseInfo { source: string; tag: string; name: string; published_at: string; asset_url: string; asset_name: string; size: number; checksum_url: string | null; installed: boolean; notes_url: string }
-export interface RunnerProgress { tag: string; stage: "download" | "verify" | "extract" | "done"; done: number; total: number }
+export interface ReleaseInfo { source: string; tag: string; name: string; published_at: string; asset_url: string; asset_name: string; size: number; checksum_url: string; partial_size: number; installed: boolean; notes_url: string }
+export interface RunnerProgress { tag: string; stage: "download" | "retry" | "verify" | "extract" | "done" | "stopped"; done: number; total: number }
 export type MetaSource = "steam" | "gog" | "vndb";
 export interface SearchHit { source: MetaSource; id: string; name: string; image: string; year: string; score: number }
 export interface LutrisStatus { found: boolean; path: string; games: number; installed: number; hours: number; imported: number }
@@ -227,7 +227,8 @@ export const api = {
   runners: () => call<Runner[]>("list_runners"),
   runnerSources: () => call<[string, string][]>("runner_sources"),
   releases: (source: string, force = false) => call<ReleaseInfo[]>("runner_releases", { source, force }),
-  installRunner: (release: ReleaseInfo, makeDefault: boolean) => call<string>("install_runner", { release, makeDefault }),
+  installRunner: (release: ReleaseInfo, makeDefault: boolean) => call<string | null>("install_runner", { source: release.source, tag: release.tag, makeDefault }),
+  pauseDownload: (tag: string) => call<void>("cancel_runner_download", { tag }),
   removeRunner: (id: string) => call<void>("remove_runner", { id }),
   stats: (rangeDays: number) => call<Overview>("stats_overview", { rangeDays }),
   gameStats: (id: number) => call<GameStats>("game_stats", { id }),

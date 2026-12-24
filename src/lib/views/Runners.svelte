@@ -3,7 +3,7 @@
   import { Download, Trash2, Check, CircleAlert, Copy, RefreshCw, FolderOpen, ExternalLink } from "@lucide/svelte";
   import { api, openPath, openUrl, type Check as Chk, type ReleaseInfo, type Runner } from "../api";
   import { app } from "../state.svelte";
-  import { bytes } from "../format";
+  import { bytes, clock } from "../format";
 
   let runners = $state<Runner[]>([]);
   let sources = $state<[string, string][]>([]);
@@ -14,20 +14,33 @@
   let showAll = $state(false);
   let checks = $state<Chk[]>([]);
 
-  async function loadRunners() { runners = await api.runners(); app.settings = await api.settings(); }
+  let request = 0;
   async function loadReleases(force = false) {
+    const current = ++request;
     loadingRel = true; relError = "";
-    try { releases = await api.releases(source, force); } catch (e) { relError = String(e); releases = []; }
-    loadingRel = false;
+    try {
+      const data = await api.releases(source, force);
+      if (current === request) releases = data;
+    } catch (e) {
+      if (current === request) { relError = String(e); releases = []; }
+    } finally {
+      if (current === request) loadingRel = false;
+    }
   }
   onMount(async () => {
     sources = await api.runnerSources();
-    loadRunners(); loadReleases();
     checks = await api.checks();
   });
-  $effect(() => { source; showAll = false; loadReleases(); });
+  $effect(() => { source; showAll = false; releases = []; });
+  $effect(() => {
+    app.runnerRevision;
+    api.runners().then((data) => (runners = data));
+    loadReleases();
+  });
 
-  const defaultId = $derived(app.settings?.default_runner ?? runners.find((r) => r.name.startsWith("GE-Proton"))?.id ?? runners[0]?.id);
+  const usable = $derived(runners.filter((r) => r.compatible));
+  const defaultId = $derived(usable.find((r) => r.id === app.settings?.default_runner)?.id
+    ?? usable.find((r) => r.name.startsWith("GE-Proton"))?.id ?? usable[0]?.id);
 
   async function setDefault(id: string) {
     if (!app.settings) return;
@@ -37,23 +50,24 @@
 
   async function install(r: ReleaseInfo) {
     try {
-      await api.installRunner(r, runners.length === 0 || (app.settings?.auto_update_runner ?? false));
-      app.toast(`${r.tag} installed`, "success", { label: "Make default", run: async () => { await loadRunners(); const id = runners.find((x) => x.source === "managed" && (x.name === r.tag || r.asset_name.startsWith(x.name)))?.id; if (id) setDefault(id); } });
+      const makeDefault = usable.length === 0 || runners.some((x) => x.id === app.settings?.default_runner && !x.compatible);
+      const id = await api.installRunner(r, makeDefault);
+      if (id === null) return;
+      if (makeDefault) app.toast(`${r.tag} installed and set as default`, "success");
+      else app.toast(`${r.tag} installed`, "success", { label: "Make default", run: () => setDefault(id) });
       if (app.update?.tag === r.tag) app.update = null;
-      await loadRunners();
-      loadReleases();
     } catch (e) { app.toast(String(e), "error"); }
   }
 
   async function remove(r: Runner) {
     const res = await app.confirm({ title: `Remove ${r.name}?`, body: "Games set to this version fall back to your default.", confirm: "Remove", danger: true });
     if (!res.ok) return;
-    try { await api.removeRunner(r.id); await loadRunners(); loadReleases(); } catch (e) { app.toast(String(e), "error"); }
+    try { await api.removeRunner(r.id); } catch (e) { app.toast(String(e), "error"); }
   }
 
   const label: Record<string, string> = { managed: "Kestrel", steam: "Steam", system: "System" };
   const kindLabel = (r: Runner) => (r.kind === "wine" ? "Wine" : "Proton");
-  const stage: Record<string, string> = { download: "Downloading", verify: "Verifying", extract: "Unpacking", done: "Done" };
+  const stage: Record<string, string> = { download: "Downloading", retry: "Retrying", verify: "Verifying", extract: "Unpacking", done: "Done" };
 </script>
 
 <div class="runners">
@@ -65,15 +79,16 @@
   {#if app.update}
     <div class="banner">
       <span><b>{app.update.tag}</b> is out. New builds bring game fixes and newer DXVK.</span>
-      <button class="btn primary sm" onclick={() => install(app.update!)}><Download size={15} /> Install and make default</button>
+      <button class="btn primary sm" disabled={!!app.progress[app.update.tag]} onclick={() => app.installUpdate()}><Download size={15} /> Install and make default</button>
     </div>
   {/if}
 
   <section>
     <h2>Installed</h2>
-    {#if runners.length === 0}
-      <p class="empty">No Proton or Wine found. Install the latest GE-Proton below. It's the usual choice for non-Steam games.</p>
-    {:else}
+    {#if usable.length === 0}
+      <p class="empty">No compatible Proton or Wine found. Install the latest GE-Proton below. It's the usual choice for non-Steam games.</p>
+    {/if}
+    {#if runners.length}
       <ul class="list">
         {#each runners as r (r.id)}
           <li class:def={r.id === defaultId}>
@@ -82,7 +97,9 @@
               <span class="hint path">{r.path}</span>
             </div>
             <span class="src">{kindLabel(r)}, {label[r.source]}</span>
-            {#if r.id === defaultId}
+            {#if !r.compatible}
+              <span class="mismatch"><CircleAlert size={15} /> Wrong CPU architecture</span>
+            {:else if r.id === defaultId}
               <span class="is-def"><Check size={15} /> Default</span>
             {:else}
               <button class="btn sm" onclick={() => setDefault(r.id)}>Make default</button>
@@ -110,6 +127,8 @@
     </p>
     {#if relError}
       <p class="empty error"><CircleAlert size={16} /> {relError}</p>
+    {:else if !releases.length}
+      <p class="empty">{loadingRel ? "Checking releases…" : "No compatible downloads found for this system."}</p>
     {:else}
       <ul class="list rel">
         {#each showAll ? releases : releases.slice(0, 5) as r, i (r.tag)}
@@ -117,17 +136,27 @@
           <li>
             <div class="main">
               <span class="name">{r.name}{#if i === 0}<span class="latest">Latest</span>{/if}</span>
+              <span class="hint path" title={r.asset_name}>{r.asset_name}</span>
               <span class="hint">{new Date(r.published_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}, {bytes(r.size)}</span>
             </div>
-            {#if p && p.stage !== "done"}
+            {#if p}
               <div class="prog">
-                <span class="hint">{stage[p.stage]}{p.stage === "download" ? ` ${Math.round((p.done / Math.max(1, p.total)) * 100)}%` : "…"}</span>
+                <span class="hint">{stage[p.stage]}{p.stage === "download" ? ` ${Math.floor(p.done / p.total * 100)}%` : "…"}</span>
+                {#if p.stage === "download" || p.stage === "retry"}
+                  <span class="hint">{bytes(p.done)} of {bytes(p.total)}</span>
+                  {#if p.speed}
+                    <span class="hint">{bytes(Math.round(p.speed))}/s · {clock(Math.ceil((p.total - p.done) / p.speed))} left</span>
+                  {/if}
+                {/if}
                 <span class="bar"><span style="width:{p.stage === 'download' ? (p.done / Math.max(1, p.total)) * 100 : 100}%" class:indet={p.stage !== "download"}></span></span>
               </div>
+              {#if p.stage === "download" || p.stage === "retry"}
+                <button class="btn sm" onclick={() => api.pauseDownload(r.tag)}>Pause</button>
+              {/if}
             {:else if r.installed}
               <span class="is-def muted"><Check size={15} /> Installed</span>
             {:else}
-              <button class="btn sm" class:primary={i === 0} onclick={() => install(r)}><Download size={15} /> Install</button>
+              <button class="btn sm" class:primary={i === 0} onclick={() => install(r)}><Download size={15} /> {r.partial_size ? (r.partial_size === r.size ? "Verify" : `Resume (${bytes(r.partial_size)})`) : "Install"}</button>
             {/if}
             <button class="btn sm icon ghost" onclick={() => openUrl(r.notes_url)} aria-label="Release notes"><ExternalLink size={15} /></button>
           </li>
@@ -172,6 +201,7 @@
   .path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .src { font-size: 12px; color: var(--muted); padding: 2px 8px; border-radius: 6px; background: var(--raised); }
   .is-def { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
+  .mismatch { color: var(--danger); font-size: 13px; display: flex; align-items: center; gap: 6px; }
   .is-def.muted { color: var(--muted); }
   .latest { font-size: 11.5px; font-weight: 650; color: var(--accent-ink); background: var(--accent); padding: 1px 7px; border-radius: 5px; }
   .row-head { display: flex; align-items: center; gap: 14px; }

@@ -21,6 +21,8 @@ Built with Tauri 2 (Rust backend, Svelte 5 UI), so it starts fast and uses littl
 
 **Proton, managed**
 - Downloads **GE-Proton**, **Proton-CachyOS** or **UMU-Proton** from inside the app, with checksum verification. Picks up Steam's Proton builds and AUR-installed ones too.
+- **Wine & Proton** shows the exact archive, download size, speed and estimated time remaining. Pause and resume downloads, including after restarting Kestrel. Interrupted transfers retry automatically. Kestrel checks the size and SHA-512 checksum before unpacking.
+- If an old version downloaded ARM64 on an x86-64 machine, install the matching x86-64 build in **Wine & Proton**. Incompatible builds are marked **Wrong CPU architecture** and skipped at launch. You can remove them from the installed list. If a game was pinned to one, select the new version in its launch options.
 - Can auto-install each new GE-Proton release and make it the default. Games pinned to a version keep it.
 - **A prefix per game** or **one shared prefix** for everything (Settings → Proton & prefixes). Any game can still have its own prefix folder. Proton installs DXVK, VKD3D-Proton and everything else the prefix needs. Kestrel won't start two games in the same prefix with different Proton versions.
 - Uses **umu-launcher** when installed (Steam Runtime + protonfixes keyed by Steam app ID), and calls Proton directly otherwise.
@@ -66,12 +68,12 @@ Hours in the last 7/30/90/365 days with a comparison to the previous period, a 1
 
 **Tray and command line**
 - Tray icon with recent games (click to play), Stop for running games, Big Picture, Show/Hide and Quit. The close button can keep Kestrel in the tray, it can start hidden, and it gets out of the way while you play. This uses the StatusNotifier protocol: KDE, XFCE, Cinnamon and others work out of the box; GNOME needs the AppIndicator extension. With no tray host, closing quits as usual.
-- `kestrel --big-picture`, `kestrel --fullscreen`, `kestrel --tray`, `kestrel --launch "Hades"` (title or id). They also work on an already running Kestrel. `kestrel --help` lists them.
+- `kestrel-launcher --big-picture`, `kestrel-launcher --fullscreen`, `kestrel-launcher --tray`, `kestrel-launcher --launch "Hades"` (title or id). They also work on an already running Kestrel. `kestrel-launcher --help` lists them.
 
 **Quality of life**
 - Library filter, sort, genre and scroll position, each game's open tab, the stats range, the Settings category and your Big Picture position are remembered when you switch sections and across restarts. "Library opens on" can instead always start on All, Installed or Favorites.
 
-Continue-playing shelf, favorites, status (backlog/playing/completed/dropped), 5-star rating, notes, hide games, right-click menus, live "Playing" timer, crash hint when a game closes immediately, colour-highlighted logs, "Add to app menu" (`.desktop` entries run `kestrel --launch <id>`), system check with Arch fix commands, accent colour and cover size.
+Continue-playing shelf, favorites, status (backlog/playing/completed/dropped), 5-star rating, notes, hide games, right-click menus, live "Playing" timer, crash hint when a game closes immediately, colour-highlighted logs, "Add to app menu" (`.desktop` entries run `kestrel-launcher --launch <id>`), system check with Arch fix commands, accent colour and cover size.
 
 | | |
 |---|---|
@@ -80,13 +82,15 @@ Continue-playing shelf, favorites, status (backlog/playing/completed/dropped), 5
 
 ## Install on Arch Linux
 
-Download the [x86-64 package](https://github.com/EvanSunde/kestrel/releases/download/v0.3.1/kestrel-bin-0.3.1-1-x86_64.pkg.tar.zst) and run this command in the download directory.
+The Arch packages use **`kestrel-launcher-bin`** (prebuilt) and **`kestrel-launcher-git`** (source). The AUR names `kestrel` and `kestrel-bin` belong to an unrelated encryption tool. Only install a prebuilt package if the [release](https://github.com/EvanSunde/kestrel/releases) includes a file named `kestrel-launcher-bin-…-x86_64.pkg.tar.zst`. Otherwise use the source instructions below.
 
 ```bash
-sudo pacman -U ./kestrel-bin-0.3.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./kestrel-launcher-bin-*.pkg.tar.zst
 ```
 
-Launch Kestrel from the application menu or run `kestrel`.
+Launch from the application menu or run `kestrel-launcher`.
+
+**Upgrading from the old launcher** — Check `pacman -Qi kestrel-bin` or `pacman -Qi kestrel-git` first. Only remove an old package if its description and URL identify this game launcher. For an old local install, use the old checkout's `./scripts/install-arch.sh --uninstall`. Your settings, games, prefixes and backups stay in the same locations. Recreate any per-game menu shortcuts that point to the old executable.
 
 ### Build from source
 
@@ -95,7 +99,7 @@ git clone https://github.com/EvanSunde/kestrel.git kestrel && cd kestrel
 ./scripts/install-arch.sh
 ```
 
-This installs the build dependencies with pacman, builds a release binary and installs it to `~/.local/bin/kestrel` with a menu entry and icon. Run it again to update. `--uninstall` removes the app and keeps your library data.
+This installs the build dependencies with pacman, builds a release binary and installs it to `~/.local/bin/kestrel-launcher` with a menu entry and icon. Run it again to update. `--uninstall` removes the app and keeps your library data.
 
 Recommended extras (the in-app **Proton → System check** tells you what's missing):
 

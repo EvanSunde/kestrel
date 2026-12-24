@@ -230,6 +230,7 @@ pub struct Runner {
     /// managed | steam | system
     pub source: String,
     pub removable: bool,
+    pub compatible: bool,
     /// proton | wine
     pub kind: String,
 }
@@ -243,7 +244,8 @@ pub struct ReleaseInfo {
     pub asset_url: String,
     pub asset_name: String,
     pub size: u64,
-    pub checksum_url: Option<String>,
+    pub checksum_url: String,
+    pub partial_size: u64,
     pub installed: bool,
     pub notes_url: String,
 }

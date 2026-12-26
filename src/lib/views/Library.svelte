@@ -8,7 +8,7 @@
   import GameCard from "../components/GameCard.svelte";
   import ContextMenu, { type Item } from "../components/ContextMenu.svelte";
 
-  type Filter = "all" | "installed" | "uninstalled" | "favorites" | "playing" | "backlog" | "completed" | "unplayed" | "windows" | "native" | "steam" | "hidden";
+  type Filter = "dropped" | "played" | "rom" | "all" | "installed" | "uninstalled" | "favorites" | "playing" | "backlog" | "completed" | "unplayed" | "windows" | "native" | "steam" | "hidden";
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: "All" },
     { id: "installed", label: "Installed" },
@@ -16,6 +16,9 @@
     { id: "playing", label: "Playing" },
     { id: "backlog", label: "Backlog" },
     { id: "completed", label: "Completed" },
+    { id: "dropped", label: "Dropped" },
+    { id: "played", label: "Played" },
+    { id: "rom", label: "ROMs" },
     { id: "unplayed", label: "Not played" },
     { id: "windows", label: "Windows" },
     { id: "native", label: "Linux" },
@@ -41,9 +44,11 @@
       case "favorites": gs = gs.filter((g) => g.favorite); break;
       case "installed": gs = gs.filter((g) => g.installed); break;
       case "uninstalled": gs = gs.filter((g) => !g.installed); break;
-      case "playing": case "backlog": case "completed": gs = gs.filter((g) => g.status === filter); break;
+      case "rom": gs = gs.filter((g) => g.origin === "rom"); break;
+      case "played": gs = gs.filter((g) => g.playtime > 0); break;
+      case "dropped": case "playing": case "backlog": case "completed": gs = gs.filter((g) => g.status === filter); break;
       case "unplayed": gs = gs.filter((g) => !g.playtime); break;
-      case "windows": case "native": case "steam": gs = gs.filter((g) => g.kind === filter); break;
+      case "windows": case "native": case "steam": gs = gs.filter((g) => g.kind === filter && g.origin !== "rom"); break;
     }
     const by = {
       title: (a: Game, b: Game) => a.title.localeCompare(b.title, undefined, { numeric: true }),
@@ -68,6 +73,7 @@
           ? { label: app.running[g.id] ? "Stop" : "Play", run: () => (app.running[g.id] ? app.stop(g.id) : app.play(g.id)) }
           : { label: "Locate game…", run: () => app.locate(g.id) },
         { label: "Details", run: () => app.go({ name: "game", id: g.id }) },
+        { label: "Recent sessions", run: () => app.recentSessions(g) },
         { label: g.favorite ? "Remove from favorites" : "Add to favorites", run: () => app.save({ ...g, favorite: !g.favorite }) },
         { label: "Find metadata…", run: () => (app.dialog = { kind: "match", id: g.id }) },
         { label: "Open install folder", run: () => openPath(g.install_dir) },

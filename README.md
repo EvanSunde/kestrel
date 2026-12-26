@@ -19,6 +19,16 @@ Built with Tauri 2 (Rust backend, Svelte 5 UI), so it starts fast and uses littl
 - Lets you fix a wrong match by searching Steam, GOG or VNDB, or set your own cover, background or logo.
 - Keeps games that aren't installed (imported, or files moved) in the library, dimmed, with their playtime. **Locate** re-links them.
 
+**ROMs and visual novels**
+- Go to **Settings → Import → ROMs**. Select a folder for one system, a Linux emulator executable and any arguments it needs. Kestrel passes the ROM path as the last argument. Adjust individual games under **Launch**.
+- Kestrel scans common cartridge, disc and archive formats, including ZIP and 7z. Use a dedicated ROM folder. EmulationStation’s `gamelist.xml` in that folder supplies names, descriptions, dates, studios, genres and local covers. Artwork must be inside the selected folder. Repeating the import skips existing games. For a game missing metadata, use **Find metadata**.
+- **Settings → Import → VNDB** connects with a [VNDB token](https://vndb.org/u/tokens) granted only `listread`. Browse your list, open matched games and confirm individual status and rating imports. Kestrel keeps the token in memory until disconnect or exit. It never writes to VNDB.
+
+**Discover and plan**
+- **Discover** ranks installed games on your device using favorites, ratings, status, playtime, session count and recency. Genre, tags and developer similarities explain the suggestions. Hidden, dropped and low-rated games are excluded.
+- **Find new games** can search Steam by title. **Get recommendations** asks Steam for games similar to up to three Steam IDs, then merges those lists locally and removes owned titles. Public similarity results are cached for a day.
+- **Time to beat** in the game overview shows VNDB reading time when available. For other games, opt in to a title lookup for HowLongToBeat estimates on matching GOG pages. Results are cached for 30 days. Coverage depends on the store listing.
+
 **Proton, managed**
 - Downloads **GE-Proton**, **Proton-CachyOS** or **UMU-Proton** from inside the app, with checksum verification. Picks up Steam's Proton builds and AUR-installed ones too.
 - **Wine & Proton** shows the exact archive, download size, speed and estimated time remaining. Pause and resume downloads, including after restarting Kestrel. Interrupted transfers retry automatically. Kestrel checks the size and SHA-512 checksum before unpacking.
@@ -50,10 +60,10 @@ This option defaults to off. It tells Wine or Proton to prefer local Online-Fix,
 - **Steam playtime** for every library game with a Steam app id, without double-counting time Kestrel already tracked.
 
 **Playtime you can trust**
-Every child process gets a marker in its environment, and a session only ends when the last process carrying it exits. Wine's detached processes are counted, and launchers that exit early don't end the session. Steam games are followed by their `SteamAppId`.
+Every child process gets a marker in its environment, and a session only ends when the last process carrying it exits. Wine's detached processes are counted, and launchers that exit early don't end the session. Steam games are followed by their `SteamAppId`. Under **Settings → Library**, choose a minimum of three minutes (default) or five. Shorter launches leave playtime, last played and session count unchanged. Existing history and imported playtime are preserved.
 
 **Statistics**
-Hours in the last 7/30/90/365 days with a comparison to the previous period, a 12-month activity heatmap, hours per day/week (with a table view), most played, genres, time of day, day of week, streaks, average and longest sessions, recent sessions. Each game page shows its own 16-week chart and session history.
+Hours in the last 7/30/90/365 days with a comparison to the previous period, a 12-month activity heatmap, hours per day/week (with a table view), most played, genres, time of day, day of week, streaks, average and longest sessions, recent sessions. Choose **Weekly** for Monday-based weeks. The first and last bars include only the selected dates. Click a day, week, hour or weekday to inspect its sessions. Sessions crossing midnight contribute only the overlapping time. Streaks still require five minutes per day. Game pages include a clickable 16-week chart and session history.
 
 **Saves**
 - Finds save locations with the [Ludusavi](https://github.com/mtkennerly/ludusavi) manifest (24k+ games), resolved inside each game's Proton prefix.
@@ -62,6 +72,7 @@ Hours in the last 7/30/90/365 days with a comparison to the previous period, a 1
 - Point the backups folder at Syncthing/Nextcloud to carry saves between machines.
 
 **Controller & Big Picture**
+- Mouse back and forward buttons and **Alt + Left/Right** move through history. The Big Picture carousel supports wheel input. Movement honors the system reduced-motion setting.
 - Full controller navigation (via gilrs). D-pad and stick with repeat, A/B/X/Y, LB/RB to switch sections or tabs.
 - Big Picture: fullscreen carousel with each game's art, details sheet, favorites, save backup and navigation sounds. Press **Start** or **F11**.
 - The Guide button brings Kestrel to the front when no game is running. Input is ignored while you're playing.

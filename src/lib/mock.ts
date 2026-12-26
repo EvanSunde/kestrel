@@ -38,11 +38,11 @@ const games: Game[] = seeds.map(([title, appid, genres, dev, hrs, tier, kind], i
   status: (["playing", "playing", "completed", "playing", "playing", "completed", "completed", "playing", "backlog", "backlog", "none", "none", "playing", "backlog", "none", "none"] as const)[i],
   rating: i < 4 ? 5 : null, playtime: hrs * 3600 + i * 517, last_played: hrs ? now - i * day * 1.7 - 3600 : null, play_count: hrs ? Math.round(hrs / 2) : 0,
   added_at: now - i * day * 9, notes: "", save_paths: [], metadata_source: appid ? "steam" : "none",
-  gog_id: null, vndb_id: null, imported_playtime: i === 3 ? 40 * 3600 : 0, uninstalled: i === 16, origin: i === 16 ? "lutris" : "scan", origin_ref: i === 16 ? "12" : "", installed: i !== 16,
+  gog_id: null, vndb_id: null, vndb_minutes: null, imported_playtime: i === 3 ? 40 * 3600 : 0, uninstalled: i === 16, origin: i === 16 ? "lutris" : "scan", origin_ref: i === 16 ? "12" : "", installed: i !== 16,
 }));
 
 let settings: Settings = {
-  library_folders: ["/home/you/Games"], watch_folders: true, auto_metadata: true, import_steam: true, default_runner: "managed:GE-Proton10-26",
+  library_folders: ["/home/you/Games"], watch_folders: true, auto_metadata: true, import_steam: true, min_session_minutes: 3, default_runner: "managed:GE-Proton10-26",
   check_runner_updates: true, auto_update_runner: false, prefer_umu: true, wine_auto_dxvk: true, prefix_mode: "shared", shared_prefix: "", show_uninstalled: true,
   tray: true, close_to_tray: true, start_in_tray: false, library_start: "last",
   defaults: { mangohud: false, gamemode: true, gamescope: false, gamescope_args: "", wayland: false, nvapi: false, fsr: false, dxvk_hud: false, disable_esync: false, disable_fsync: false, ntsync: true, hdr: false, env: [], wrapper: "",
@@ -99,6 +99,7 @@ export function listen(event: string, cb: (p: unknown) => void) {
 }
 function emit(event: string, p: unknown) { (listeners.get(event) ?? []).forEach((cb) => cb(p)); }
 
+let demoUser: string | null = null;
 export async function handle(cmd: string, a: any = {}): Promise<unknown> {
   await new Promise((r) => setTimeout(r, 40));
   switch (cmd) {
@@ -109,7 +110,11 @@ export async function handle(cmd: string, a: any = {}): Promise<unknown> {
     case "update_game": { const i = games.findIndex((g) => g.id === a.game.id); games[i] = a.game; return a.game; }
     case "running_games": return {};
     case "launch_game": { const info = { game_id: a.id, started_at: now, pgid: 1, tool: false }; setTimeout(() => emit("game-started", { ...info, started_at: Math.floor(Date.now() / 1000) }), 50); return info; }
-    case "stop_game": setTimeout(() => emit("game-stopped", { game_id: a.id, duration: 1260, tool: false }), 200); return;
+    case "stop_game": setTimeout(() => emit("game-stopped", { game_id: a.id, duration: 1260, recorded: true, tool: false }), 200); return;
+    case "session_detail": return days.filter(d => d.date >= a.date && d.seconds && (Date.parse(d.date)-Date.parse(a.date)) / 86400000 < a.days).map((d,i) => {
+      const started_at = new Date(d.date + "T10:00:00").getTime()/1000;
+      return { id:i, game_id:a.gameId ?? games[i % games.length].id, started_at, ended_at:started_at+d.seconds, duration:d.seconds, seconds:d.seconds };
+    });
     case "stats_overview": return overview(a.rangeDays);
     case "game_stats": {
       const g = games.find((x) => x.id === a.id)!;
@@ -139,6 +144,12 @@ export async function handle(cmd: string, a: any = {}): Promise<unknown> {
     case "startup_flags": return { big_picture: false, fullscreen: false, tray: false, launch: null };
     case "list_gamepads": return [{ id: 0, name: "Xbox Wireless Controller" }];
     case "app_paths": return { data: "/home/you/.local/share/kestrel", config: "/home/you/.config/kestrel", prefixes: "/home/you/.local/share/kestrel/prefixes", runners: "/home/you/.local/share/kestrel/runners", logs: "/home/you/.local/share/kestrel/logs" };
+    case "import_roms": return 0;
+    case "vndb_account": return a.disconnect ? (demoUser = null) : demoUser;
+    case "vndb_login": return demoUser = "Demo";
+    case "vndb_list": return { more:false, results:[{id:"v2002",vote:90,labels:[{label:"Finished"}],vn:{title:"Steins;Gate",length_minutes:2160}}] };
+    case "beat_times": return a.lookup && a.id === 1 ? {source:"HowLongToBeat via GOG", url:"https://www.gog.com/en/game/hollow_knight", times:[["Main",1620],["Main + Sides",2490],["Completionist",3930]]} : null;
+    case "similar_games": return [{source:"steam", id:"1030300", name:"Hollow Knight: Silksong", image:cdn(1030300,"header.jpg"), year:"",score:1}];
     case "search_metadata": return a.source === "gog"
       ? [{ source: "gog", id: "1308320804", name: "Hollow Knight", image: "", year: "2017", score: 1 }]
       : [{ source: "steam", id: "367520", name: "Hollow Knight", image: cdn(367520, "capsule_231x87.jpg"), year: "", score: 1 }, { source: "steam", id: "1030300", name: "Hollow Knight: Silksong", image: cdn(1030300, "capsule_231x87.jpg"), year: "", score: 0.8 }];

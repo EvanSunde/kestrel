@@ -1,5 +1,6 @@
 mod commands;
 mod db;
+mod discovery;
 mod error;
 mod gamepad;
 mod launcher;
@@ -9,6 +10,7 @@ mod metadata;
 mod models;
 mod online_fix;
 mod paths;
+mod roms;
 mod runners;
 mod saves;
 mod scanner;
@@ -16,6 +18,7 @@ mod settings;
 mod state;
 mod stats;
 mod steam;
+mod vndb;
 mod system;
 mod tray;
 
@@ -133,7 +136,7 @@ async fn startup_tasks(app: AppHandle) {
     let last: i64 = state.db.kv_get("rematch_at").and_then(|v| v.parse().ok()).unwrap_or(0);
     if s.auto_metadata && now - last > 86_400 {
         let _ = state.db.kv_set("rematch_at", &now.to_string());
-        let ids: Vec<i64> = state.db.list_games().unwrap_or_default().into_iter().filter(|g| g.metadata_source == "none" && !g.hidden).map(|g| g.id).collect();
+        let ids: Vec<i64> = state.db.list_games().unwrap_or_default().into_iter().filter(|g| g.metadata_source == "none" && g.origin != "rom" && !g.hidden).map(|g| g.id).collect();
         if !ids.is_empty() { library::enrich(&app, ids).await; }
     }
     if saves::manifest_age_days().map(|d| d > 7).unwrap_or(true) {
@@ -233,7 +236,10 @@ pub fn run() {
             commands::install_runner,
             commands::cancel_runner_download,
             commands::remove_runner,
+            discovery::similar_games,
+            discovery::beat_times,
             commands::stats_overview,
+            stats::session_detail,
             commands::game_stats,
             commands::adjust_playtime,
             commands::save_info,
@@ -248,6 +254,10 @@ pub fn run() {
             commands::lutris_status,
             commands::import_lutris,
             commands::import_steam_playtime,
+            roms::import_roms,
+            vndb::vndb_account,
+            vndb::vndb_login,
+            vndb::vndb_list,
             startup_flags,
         ])
         .run(tauri::generate_context!())

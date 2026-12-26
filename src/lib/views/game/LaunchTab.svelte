@@ -41,7 +41,7 @@
   const on = (v: boolean | null, def: boolean) => v ?? def;
   const file = (p: string) => p.split("/").pop() || p;
   const defaultRunner = $derived(runners.find((r) => r.id === s.default_runner)?.name ?? runners.find((r) => r.name.startsWith("GE-Proton"))?.name ?? runners[0]?.name ?? "no Proton installed");
-  const kindLabel = $derived(({ windows: "Windows game", native: "Linux game", steam: "Steam game" } as const)[draft.kind]);
+  const kindLabel = $derived(({ windows: "Windows game", native: draft.origin === "rom" ? "ROM" : "Linux game", steam: "Steam game" } as const)[draft.kind]);
 
   const gameSum = $derived(draft.kind === "steam" ? `Steam app ${draft.steam_appid ?? "?"}` : draft.exe ? `${kindLabel}, ${file(draft.exe)}${draft.args ? ", with arguments" : ""}` : "No executable set");
   const protonSum = $derived(`${draft.runner ? runners.find((r) => r.id === draft.runner)?.name ?? `${defaultRunner} (fallback)` : `${defaultRunner} (default)`}, ${draft.prefix ? "its own prefix folder" : s.prefix_mode === "shared" ? "shared prefix" : "separate prefix"}`);
@@ -82,7 +82,7 @@
     if (!f) return;
     draft.exe = f;
     draft.uninstalled = false;
-    if (f.toLowerCase().endsWith(".exe")) draft.kind = "windows";
+    if (draft.origin !== "rom" && f.toLowerCase().endsWith(".exe")) draft.kind = "windows";
     if (!draft.work_dir) draft.work_dir = f.substring(0, f.lastIndexOf("/"));
   }
 
@@ -124,16 +124,21 @@
         <label class="field"><span>Title</span><input class="input" bind:value={draft.title} /></label>
         <label class="field">
           <span>Runs as</span>
-          <select class="input" bind:value={draft.kind}>
+          <select class="input" disabled={draft.origin === "rom"} bind:value={draft.kind}>
             <option value="windows">Windows game, through Proton or Wine</option>
-            <option value="native">Native Linux game</option>
+            <option value="native">{draft.origin === "rom" ? "Emulator" : "Native Linux game"}</option>
             <option value="steam">Steam game, through the Steam client</option>
           </select>
         </label>
       </div>
+      {#if draft.origin === "rom"}
+        <label class="field"><span>Emulator</span>
+          <div class="with-btn"><input class="input mono" bind:value={draft.origin_ref} /><button class="btn" onclick={async () => { const p = await pickFile(); if (p) draft.origin_ref = p; }}>Browse</button></div>
+        </label>
+      {/if}
       {#if draft.kind !== "steam"}
         <label class="field">
-          <span>Executable</span>
+          <span>{draft.origin === "rom" ? "ROM file" : "Executable"}</span>
           <div class="with-btn"><input class="input mono" bind:value={draft.exe} spellcheck="false" /><button class="btn" onclick={browseExe}>Browse</button></div>
         </label>
         <div class="grid2">

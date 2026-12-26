@@ -15,6 +15,7 @@ pub struct Settings {
     pub auto_metadata: bool,
     /// Import installed Steam games into the library.
     pub import_steam: bool,
+    pub min_session_minutes: u8,
     /// Runner id used when a game doesn't pick one (e.g. "managed:GE-Proton10-20").
     pub default_runner: Option<String>,
     /// Check for new Proton builds on start.
@@ -104,6 +105,7 @@ impl Default for Settings {
             watch_folders: true,
             auto_metadata: true,
             import_steam: true,
+            min_session_minutes: 3,
             default_runner: None,
             check_runner_updates: true,
             auto_update_runner: false,
@@ -133,6 +135,10 @@ impl Default for Settings {
 fn file() -> PathBuf { paths::config_dir().join("settings.json") }
 
 impl Settings {
+    pub fn counts_session(&self, seconds: i64) -> bool {
+        seconds >= if self.min_session_minutes == 5 { 300 } else { 180 }
+    }
+
     pub fn load() -> Self {
         std::fs::read_to_string(file())
             .ok()

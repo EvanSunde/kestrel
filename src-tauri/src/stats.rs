@@ -63,7 +63,7 @@ pub fn overview(db: &Db, range_days: i64) -> Result<Overview> {
     let today = Local::now().date_naive();
     let since_date = today - Duration::days(370);
     let since = Local.from_local_datetime(&since_date.and_hms_opt(0, 0, 0).unwrap()).single().map(|d| d.timestamp()).unwrap_or(0);
-    let sessions = db.all_sessions_since(since.min(Local::now().timestamp() - range_days.max(1) * 2 * 86400))?;
+    let since = since.min(Local::now().timestamp() - range_days.max(1) * 2 * 86400);
     let all_sessions = db.all_sessions_since(0)?;
 
     let mut per_day: HashMap<NaiveDate, i64> = HashMap::new();
@@ -75,7 +75,7 @@ pub fn overview(db: &Db, range_days: i64) -> Result<Overview> {
     let mut range_per_game: HashMap<i64, (i64, i64)> = HashMap::new();
     let mut genres: HashMap<String, i64> = HashMap::new();
 
-    for s in &sessions {
+    for s in all_sessions.iter().filter(|s| s.ended_at >= since) {
         let mut counted = false;
         spread(s, |dt, secs| {
             let d = dt.date_naive();
@@ -137,10 +137,10 @@ pub fn overview(db: &Db, range_days: i64) -> Result<Overview> {
     Ok(Overview {
         total_playtime: games.iter().map(|g| g.playtime).sum(),
         total_sessions,
-        games_played: games.iter().filter(|g| g.playtime > 0).count() as i64,
+        games_played: games.iter().filter(|g| !g.hidden && g.playtime > 0).count() as i64,
         library_size: games.iter().filter(|g| !g.hidden).count() as i64,
-        completed: games.iter().filter(|g| g.status == "completed").count() as i64,
-        backlog: games.iter().filter(|g| g.status == "backlog").count() as i64,
+        completed: games.iter().filter(|g| !g.hidden && g.status == "completed").count() as i64,
+        backlog: games.iter().filter(|g| !g.hidden && g.status == "backlog").count() as i64,
         avg_session,
         longest_session,
         current_streak,
@@ -199,4 +199,86 @@ pub fn for_game(db: &Db, id: i64) -> Result<GameStats> {
         weeks,
         sessions: sessions.into_iter().take(40).collect(),
     })
+}
+
+#[derive(Serialize)]
+pub struct SessionDetail {
+    #[serde(flatten)]
+    session: Session,
+    seconds: i64,
+}
+
+#[tauri::command]
+pub fn session_detail(
+    state: tauri::State<'_, crate::state::AppState>,
+    date: String, days: i64, game_id: Option<i64>, hour: Option<u32>, weekday: Option<u32>,
+) -> Result<Vec<SessionDetail>> {
+    detail(&state.db, &date, days, game_id, hour, weekday)
+}
+
+fn detail(db: &Db, date: &str, days: i64, game_id: Option<i64>, hour: Option<u32>, weekday: Option<u32>) -> Result<Vec<SessionDetail>> {
+    if !(1..=366).contains(&days) { return crate::error::msg("Invalid date range"); }
+    let first = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(anyhow::Error::from)?;
+    let Some(end) = first.checked_add_signed(Duration::days(days)) else { return crate::error::msg("Invalid end date"); };
+    // Use broad UTC bounds, then apply the same local calendar split as the charts.
+    let timestamp = |d: NaiveDate| d.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
+    let sessions = db.sessions_between(timestamp(first) - 86400, timestamp(end) + 86400, game_id)?;
+    Ok(sessions.into_iter().rev().filter_map(|session| {
+        let mut seconds = 0;
+        spread(&session, |dt, s| {
+            if (first..end).contains(&dt.date_naive())
+                && hour.is_none_or(|h| dt.hour() == h)
+                && weekday.is_none_or(|w| dt.weekday().num_days_from_monday() == w) {
+                seconds += s;
+            }
+        });
+        (seconds > 0).then_some(SessionDetail { session, seconds })
+    }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn minimum_session_is_inclusive() {
+        let mut settings = crate::settings::Settings::default();
+        assert!(!settings.counts_session(179));
+        assert!(settings.counts_session(180));
+        settings.min_session_minutes = 5;
+        assert!(!settings.counts_session(299));
+        assert!(settings.counts_session(300));
+    }
+
+    #[test]
+    fn session_rows_reconcile_with_charts() {
+        use crate::models::{Game,GameKind};
+        let db = Db::in_memory();
+        let id = db.insert_game(&Game::new("Test",GameKind::Native,"/demo","/")).unwrap();
+        let day = Local::now().date_naive() - Duration::days(1);
+        let start = day.and_hms_opt(17,55,0).unwrap().and_local_timezone(Local).unwrap().timestamp();
+        let mut game = db.get_game(id).unwrap();
+        game.vndb_minutes = Some(123);
+        db.update_game(&game).unwrap();
+        assert_eq!(db.get_game(id).unwrap().vndb_minutes, Some(123));
+        db.add_session(id,start,start+600).unwrap();
+        let data = overview(&db,7).unwrap();
+        let date = &day.to_string();
+        let sessions = detail(&db,date,1,None,None,None).unwrap();
+        assert_eq!(data.range_sessions, sessions.len() as i64);
+        assert_eq!(data.range_total,sessions[0].seconds);
+        assert_eq!(data.total_playtime,600);
+        assert_eq!(data.hours[17],300);
+        assert_eq!(detail(&db,date,1,Some(id),Some(17),None).unwrap()[0].seconds,300);
+        assert_eq!(detail(&db,date,1,None,None,Some(day.weekday().num_days_from_monday())).unwrap()[0].seconds,600);
+        assert!(detail(&db,date,1,Some(id+1),None,None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn local_midnight_splits_playtime() {
+        let midnight = Local.with_ymd_and_hms(2026, 1, 13, 0, 0, 0).single().unwrap().timestamp();
+        let session = Session { id: 1, game_id: 1, started_at: midnight-90, ended_at: midnight+120, duration: 210 };
+        let mut parts = vec![];
+        spread(&session, |dt, s| parts.push((dt.day(), dt.hour(), s)));
+        assert_eq!(parts, [(12,23,90), (13,0,120)]);
+    }
 }

@@ -76,13 +76,14 @@ CREATE TABLE IF NOT EXISTS imports (
 const MIGRATIONS: &[(&str, &str)] = &[
     ("gog_id", "TEXT"),
     ("vndb_id", "TEXT"),
+    ("vndb_minutes", "INTEGER"),
     ("imported_playtime", "INTEGER NOT NULL DEFAULT 0"),
     ("uninstalled", "INTEGER NOT NULL DEFAULT 0"),
     ("origin", "TEXT NOT NULL DEFAULT ''"),
     ("origin_ref", "TEXT NOT NULL DEFAULT ''"),
 ];
 
-const COLS: &str = "id,title,kind,exe,work_dir,args,install_dir,runner,prefix,env,launch,pre_launch,post_exit,steam_appid,description,developer,publisher,release_date,genres,tags,cover,hero,logo,icon,protondb_tier,metacritic,favorite,hidden,status,rating,playtime,last_played,play_count,added_at,notes,save_paths,metadata_source,gog_id,vndb_id,imported_playtime,uninstalled,origin,origin_ref";
+const COLS: &str = "id,title,kind,exe,work_dir,args,install_dir,runner,prefix,env,launch,pre_launch,post_exit,steam_appid,description,developer,publisher,release_date,genres,tags,cover,hero,logo,icon,protondb_tier,metacritic,favorite,hidden,status,rating,playtime,last_played,play_count,added_at,notes,save_paths,metadata_source,gog_id,vndb_id,imported_playtime,uninstalled,origin,origin_ref,vndb_minutes";
 
 fn json<T: serde::de::DeserializeOwned + Default>(s: String) -> T {
     serde_json::from_str(&s).unwrap_or_default()
@@ -133,13 +134,22 @@ fn row_to_game(r: &Row) -> rusqlite::Result<Game> {
         uninstalled: r.get::<_, i64>(40)? != 0,
         origin: r.get(41)?,
         origin_ref: r.get(42)?,
+        vndb_minutes: r.get(43)?,
         installed: true,
     })
 }
 
 impl Db {
     pub fn open() -> anyhow::Result<Self> {
-        let conn = Connection::open(crate::paths::db_path())?;
+        Self::initialize(Connection::open(crate::paths::db_path())?)
+    }
+
+    #[cfg(test)]
+    pub fn in_memory() -> Self {
+        Self::initialize(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    fn initialize(conn: Connection) -> anyhow::Result<Self> {
         conn.execute_batch(SCHEMA)?;
         let existing: Vec<String> = conn
             .prepare("SELECT name FROM pragma_table_info('games')")?
@@ -180,8 +190,8 @@ impl Db {
     pub fn insert_game(&self, g: &Game) -> Result<i64> {
         let c = self.0.lock();
         c.execute(
-            "INSERT INTO games (title,kind,exe,work_dir,args,install_dir,runner,prefix,env,launch,pre_launch,post_exit,steam_appid,description,developer,publisher,release_date,genres,tags,cover,hero,logo,icon,protondb_tier,metacritic,favorite,hidden,status,rating,playtime,last_played,play_count,added_at,notes,save_paths,metadata_source,gog_id,vndb_id,imported_playtime,uninstalled,origin,origin_ref)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42)",
+            "INSERT INTO games (title,kind,exe,work_dir,args,install_dir,runner,prefix,env,launch,pre_launch,post_exit,steam_appid,description,developer,publisher,release_date,genres,tags,cover,hero,logo,icon,protondb_tier,metacritic,favorite,hidden,status,rating,playtime,last_played,play_count,added_at,notes,save_paths,metadata_source,gog_id,vndb_id,imported_playtime,uninstalled,origin,origin_ref,vndb_minutes)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43)",
             params![
                 g.title, g.kind.as_str(), g.exe, g.work_dir, g.args, g.install_dir, g.runner, g.prefix,
                 serde_json::to_string(&g.env)?, serde_json::to_string(&g.launch)?, g.pre_launch, g.post_exit,
@@ -190,7 +200,7 @@ impl Db {
                 g.cover, g.hero, g.logo, g.icon, g.protondb_tier, g.metacritic,
                 g.favorite as i64, g.hidden as i64, g.status, g.rating, g.playtime, g.last_played, g.play_count,
                 g.added_at, g.notes, serde_json::to_string(&g.save_paths)?, g.metadata_source,
-                g.gog_id, g.vndb_id, g.imported_playtime, g.uninstalled as i64, g.origin, g.origin_ref
+                g.gog_id, g.vndb_id, g.imported_playtime, g.uninstalled as i64, g.origin, g.origin_ref, g.vndb_minutes
             ],
         )?;
         Ok(c.last_insert_rowid())
@@ -199,7 +209,7 @@ impl Db {
     pub fn update_game(&self, g: &Game) -> Result<()> {
         let c = self.0.lock();
         c.execute(
-            "UPDATE games SET title=?2,kind=?3,exe=?4,work_dir=?5,args=?6,install_dir=?7,runner=?8,prefix=?9,env=?10,launch=?11,pre_launch=?12,post_exit=?13,steam_appid=?14,description=?15,developer=?16,publisher=?17,release_date=?18,genres=?19,tags=?20,cover=?21,hero=?22,logo=?23,icon=?24,protondb_tier=?25,metacritic=?26,favorite=?27,hidden=?28,status=?29,rating=?30,notes=?31,save_paths=?32,metadata_source=?33,gog_id=?34,vndb_id=?35,uninstalled=?36,origin=?37,origin_ref=?38 WHERE id=?1",
+            "UPDATE games SET title=?2,kind=?3,exe=?4,work_dir=?5,args=?6,install_dir=?7,runner=?8,prefix=?9,env=?10,launch=?11,pre_launch=?12,post_exit=?13,steam_appid=?14,description=?15,developer=?16,publisher=?17,release_date=?18,genres=?19,tags=?20,cover=?21,hero=?22,logo=?23,icon=?24,protondb_tier=?25,metacritic=?26,favorite=?27,hidden=?28,status=?29,rating=?30,notes=?31,save_paths=?32,metadata_source=?33,gog_id=?34,vndb_id=?35,uninstalled=?36,origin=?37,origin_ref=?38,vndb_minutes=?39 WHERE id=?1",
             params![
                 g.id, g.title, g.kind.as_str(), g.exe, g.work_dir, g.args, g.install_dir, g.runner, g.prefix,
                 serde_json::to_string(&g.env)?, serde_json::to_string(&g.launch)?, g.pre_launch, g.post_exit,
@@ -208,7 +218,7 @@ impl Db {
                 g.cover, g.hero, g.logo, g.icon, g.protondb_tier, g.metacritic,
                 g.favorite as i64, g.hidden as i64, g.status, g.rating, g.notes,
                 serde_json::to_string(&g.save_paths)?, g.metadata_source,
-                g.gog_id, g.vndb_id, g.uninstalled as i64, g.origin, g.origin_ref
+                g.gog_id, g.vndb_id, g.uninstalled as i64, g.origin, g.origin_ref, g.vndb_minutes
             ],
         )?;
         Ok(())
@@ -237,7 +247,8 @@ impl Db {
 
     pub fn add_session(&self, game_id: i64, started: i64, ended: i64) -> Result<()> {
         let dur = (ended - started).max(0);
-        let c = self.0.lock();
+        let mut conn = self.0.lock();
+        let c = conn.transaction()?;
         c.execute(
             "INSERT INTO sessions(game_id,started_at,ended_at,duration) VALUES (?1,?2,?3,?4)",
             params![game_id, started, ended, dur],
@@ -246,6 +257,7 @@ impl Db {
             "UPDATE games SET playtime = playtime + ?2, last_played = ?3, play_count = play_count + 1 WHERE id=?1",
             params![game_id, dur, ended],
         )?;
+        c.commit()?;
         Ok(())
     }
 
@@ -261,10 +273,14 @@ impl Db {
     }
 
     pub fn all_sessions_since(&self, since: i64) -> Result<Vec<Session>> {
+        self.sessions_between(since, i64::MAX, None)
+    }
+
+    pub fn sessions_between(&self, since: i64, until: i64, game_id: Option<i64>) -> Result<Vec<Session>> {
         let c = self.0.lock();
-        let mut st = c.prepare("SELECT id,game_id,started_at,ended_at,duration FROM sessions WHERE ended_at >= ?1 ORDER BY started_at")?;
+        let mut st = c.prepare("SELECT id,game_id,started_at,ended_at,duration FROM sessions WHERE ended_at >= ?1 AND started_at < ?2 AND (?3 IS NULL OR game_id = ?3) ORDER BY started_at")?;
         let rows = st
-            .query_map([since], |r| {
+            .query_map(rusqlite::params![since, until, game_id], |r| {
                 Ok(Session { id: r.get(0)?, game_id: r.get(1)?, started_at: r.get(2)?, ended_at: r.get(3)?, duration: r.get(4)? })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

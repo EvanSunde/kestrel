@@ -135,6 +135,14 @@ pub fn plan(game: &Game, s: &Settings, override_exe: Option<(&str, Vec<String>)>
             let program = if paths::which("steam").is_some() { "steam".into() } else { "xdg-open".into() };
             return Ok(LaunchPlan { program, args: vec![format!("steam://rungameid/{appid}")], env, cwd, runner: None, prefix: None, via_umu: false });
         }
+        GameKind::Native if game.origin == "rom" && override_exe.is_none() => {
+            program = game.origin_ref.clone();
+            if !Path::new(&program).is_file() || !is_exec(Path::new(&program)) {
+                return msg("Choose a runnable emulator in Launch options.");
+            }
+            args.extend(game_args);
+            args.push(exe);
+        }
         GameKind::Native => {
             if exe.is_empty() { return msg("No executable set for this game"); }
             let lower = exe.to_lowercase();
@@ -259,7 +267,7 @@ pub fn plan(game: &Game, s: &Settings, override_exe: Option<(&str, Vec<String>)>
     Ok(LaunchPlan { program, args, env, cwd, runner: runner_name, prefix: prefix_out, via_umu })
 }
 
-fn is_exec(p: &Path) -> bool {
+pub(crate) fn is_exec(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     p.metadata().map(|m| m.permissions().mode() & 0o111 != 0).unwrap_or(false)
 }
@@ -292,7 +300,7 @@ pub fn pids_with_env(needle: &str, skip_comm: &[&str]) -> Vec<i32> {
 pub struct RunningInfo { pub game_id: i64, pub started_at: i64, pub pgid: i32, pub tool: bool, pub prefix: Option<String>, pub runner: Option<String> }
 
 #[derive(Clone, Serialize)]
-struct StoppedEvent { game_id: i64, duration: i64, tool: bool }
+struct StoppedEvent { game_id: i64, duration: i64, recorded: bool, tool: bool }
 
 fn log_path(game_id: i64) -> PathBuf { paths::logs_dir().join(format!("{game_id}.log")) }
 
@@ -381,6 +389,7 @@ pub fn launch(app: &AppHandle, game_id: i64, tool: Option<(String, Vec<String>)>
     std::thread::spawn(move || {
         let _ = child.wait();
         let mut started = started_at;
+        let mut ended = started_at;
         if kind == GameKind::Steam {
             // The steam:// call returns immediately; follow the game by the env Steam gives it.
             let needle = format!("SteamAppId={}", steam_appid.unwrap_or(0));
@@ -392,6 +401,7 @@ pub fn launch(app: &AppHandle, game_id: i64, tool: Option<(String, Vec<String>)>
             if seen {
                 started = chrono::Utc::now().timestamp();
                 while !pids_with_env(&needle, &[]).is_empty() { std::thread::sleep(Duration::from_secs(3)); }
+                ended = chrono::Utc::now().timestamp();
             }
         } else {
             // Wait for every process that inherited our marker (Wine spawns detached children).
@@ -399,17 +409,16 @@ pub fn launch(app: &AppHandle, game_id: i64, tool: Option<(String, Vec<String>)>
             let needle = format!("KESTREL_GAME_ID={game_id}");
             let mut empty = 0;
             while empty < 2 {
+                if empty == 0 { ended = chrono::Utc::now().timestamp(); }
                 if pids_with_env(&needle, &["wineserver"]).is_empty() { empty += 1; } else { empty = 0; }
-                std::thread::sleep(Duration::from_millis(1500));
+                if empty < 2 { std::thread::sleep(Duration::from_millis(1500)); }
             }
         }
-        let ended = chrono::Utc::now().timestamp();
         let st = app2.state::<AppState>();
         st.running.lock().remove(&game_id);
         let duration = ended - started;
-        if !is_tool && duration >= 5 {
-            let _ = st.db.add_session(game_id, started, ended);
-        }
+        let recorded = !is_tool && st.settings.read().counts_session(duration)
+            && st.db.add_session(game_id, started, ended).map_err(|e| log::warn!("Saving session failed: {e}")).is_ok();
         if !is_tool {
             if let Ok(g) = st.db.get_game(game_id) {
                 let s = st.settings.read().clone();
@@ -424,7 +433,7 @@ pub fn launch(app: &AppHandle, game_id: i64, tool: Option<(String, Vec<String>)>
             }
             if st.settings.read().minimize_on_launch { crate::tray::show_window(&app2); }
         }
-        let _ = app2.emit("game-stopped", StoppedEvent { game_id, duration, tool: is_tool });
+        let _ = app2.emit("game-stopped", StoppedEvent { game_id, duration, recorded, tool: is_tool });
     });
     Ok(info)
 }

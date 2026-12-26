@@ -54,3 +54,7 @@ export const tierColor: Record<string, string> = {
   native: "#6FD3A0",
   pending: "#7C869C",
 };
+
+export function localDay(d: Date): string {
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}

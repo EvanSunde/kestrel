@@ -5,7 +5,7 @@
   import { api, img, isTauri, type Game } from "../api";
   import { ago, duration, hours, clock } from "../format";
   import { ambient } from "../color";
-  import { pushHandler, focusFirst } from "../nav";
+  import { pushHandler, focusFirst, scrollToTarget } from "../nav";
   import { sfx } from "../sound";
   import Cover from "../components/Cover.svelte";
 
@@ -47,15 +47,33 @@
   $effect(() => { const id = cur?.id ?? null; if (restored) app.ui.bpGameId = id; });
   $effect(() => {
     const g = cur;
-    if (g) ambient(img(g.cover || g.hero, app.artV[g.id])).then((c) => (glow = c));
+    let active = true;
+    if (g) ambient(img(g.cover || g.hero, app.artV[g.id])).then((c) => { if (active) glow = c; });
+    return () => { active = false; };
   });
   $effect(() => {
-    index;
-    tick().then(() => {
-      const el = row?.children[index] as HTMLElement | undefined;
-      el?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
-    });
+    if (index >= list.length && index) { index = Math.max(0, list.length - 1); return; }
+    const el = row?.children[index] as HTMLElement | undefined;
+    if (!el) return;
+
+    const target = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, el.offsetLeft + (el.offsetWidth - row.clientWidth) / 2));
+    return scrollToTarget(row,"scrollLeft",target);
   });
+
+  let wheel = 0, lastStep = -Infinity, lastWheel = -Infinity;
+  function onWheel(e: WheelEvent) {
+    if (sheet || !list.length || e.ctrlKey) return;
+    e.preventDefault();
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (e.timeStamp - lastStep < 135) return;
+    if (Math.sign(delta) !== Math.sign(wheel) || e.timeStamp - lastWheel > 250) wheel = 0;
+    lastWheel = e.timeStamp;
+    wheel += delta * (e.deltaMode === 0 ? 1 : 40);
+    if (Math.abs(wheel) < 35) return;
+    index = Math.max(0, Math.min(list.length - 1,index + Math.sign(wheel)));
+    wheel = 0;
+    lastStep = e.timeStamp;
+  }
 
   function setTab(dir: number) {
     const i = tabs.findIndex((t) => t.id === tab);
@@ -78,6 +96,7 @@
 
   onMount(() => {
     if (isTauri) import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().setFullscreen(true));
+    row.addEventListener("wheel", onWheel, {passive:false});
     const t = setInterval(() => (time = new Date()), 10_000);
     const off = pushHandler((b) => {
       if (sheet) {
@@ -98,7 +117,7 @@
       }
       return true;
     });
-    return () => { off(); clearInterval(t); };
+    return () => { off(); clearInterval(t); row?.removeEventListener("wheel",onWheel); };
   });
 </script>
 
@@ -217,7 +236,7 @@
   .meta { display: flex; gap: 28px; font-size: 19px; color: rgb(232 235 243 / 0.8); }
   .meta b { color: var(--text); font-weight: 700; }
   .live { color: var(--ok); font-weight: 600; }
-  .row { display: flex; gap: 22px; overflow-x: auto; padding: 30px 56px 34px; scroll-padding: 0 40vw; scrollbar-width: none; }
+  .row { position: relative; display: flex; gap: 22px; overflow-x: auto; padding: 30px 56px 34px; scroll-padding: 0 40vw; scrollbar-width: none; }
   .row::-webkit-scrollbar { display: none; }
   .card { flex: 0 0 auto; width: clamp(150px, 12.5vw, 230px); aspect-ratio: 2 / 3; border-radius: 14px; overflow: hidden; border: 0; padding: 0; position: relative; cursor: pointer; opacity: 0.55; transform: scale(0.94); transition: transform 0.28s var(--ease), opacity 0.28s, box-shadow 0.28s; background: var(--surface); font-size: 20px; }
   .card.on { opacity: 1; transform: scale(1.1); box-shadow: 0 0 0 4px var(--text), 0 30px 60px -10px rgb(0 0 0 / 0.8), 0 0 80px -10px color-mix(in srgb, var(--glow) 60%, transparent); z-index: 2; }

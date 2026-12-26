@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { ArrowLeft, Play, Square, Star, FolderOpen, MoreHorizontal } from "@lucide/svelte";
   import { app } from "../state.svelte";
-  import { api, img, openPath, openUrl, type Runner } from "../api";
+  import { api, img, openPath, openUrl, type Game, type Runner } from "../api";
   import { ago, duration, hours, tierColor } from "../format";
   import { ambient } from "../color";
   import { pushHandler } from "../nav";
@@ -34,11 +34,14 @@
   $effect(() => { const t = tab; untrack(() => { app.ui.gameTab[String(id)] = t; }); });
   $effect(() => {
     const g = game;
+    let active = true;
     if (!g) return;
-    ambient(img(g.cover || g.hero, app.artV[g.id])).then((c) => (glow = c));
+    ambient(img(g.cover || g.hero, app.artV[g.id])).then((c) => { if (active) glow = c; });
+    return () => { active = false; };
   });
 
   const runnerName = $derived.by(() => {
+    if (game?.origin === "rom") return "ROM";
     if (!game || game.kind !== "windows") return game?.kind === "steam" ? "Steam" : "Native";
     return runners.find((r) => r.id === game.runner)?.name ?? runners.find((r) => r.id === app.settings?.default_runner)?.name ?? runners.find((r) => r.name.startsWith("GE-Proton"))?.name ?? runners[0]?.name ?? "No Proton";
   });
@@ -117,7 +120,17 @@
     <section class="facts">
       <div class="fact"><span class="v num">{game.playtime ? hours(game.playtime) : "0"}<small>h</small></span><span class="k">Played</span></div>
       <div class="fact"><span class="v">{ago(game.last_played)}</span><span class="k">Last played</span></div>
-      <div class="fact"><span class="v num">{game.play_count}</span><span class="k">Sessions</span></div>
+      <button class="fact" title="View sessions in the 30 days up to your last play" onclick={() => app.recentSessions(game!)}><span class="v num">{game.play_count}</span><span class="k">Sessions ↗</span></button>
+      <label class="fact">
+        <select class="v" aria-label="Game status" value={game.status} onchange={e => app.save({ ...game!, status:e.currentTarget.value as Game["status"] })}>
+          <option value="none">No status</option>
+          <option value="backlog">Backlog</option>
+          <option value="playing">Playing</option>
+          <option value="completed">Completed</option>
+          <option value="dropped">Dropped</option>
+        </select>
+        <span class="k">Progress</span>
+      </label>
       {#if game.protondb_tier && game.kind !== "native"}
         <div class="fact"><span class="v tier" style="color:{tierColor[game.protondb_tier] ?? 'var(--text)'}">{game.protondb_tier[0].toUpperCase() + game.protondb_tier.slice(1)}</span><span class="k">ProtonDB</span></div>
       {/if}
@@ -168,6 +181,9 @@
   .round.fav { color: var(--accent); }
 
   .facts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 0; margin: 8px 40px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+  button.fact,.fact select { cursor:pointer; text-align:left; background:transparent; border:0 }
+  .fact option { background:var(--surface); color:var(--text) }
+  button.fact:hover,.fact select { color:var(--accent) }
   .fact { display: grid; padding: 16px 28px 16px 0; margin-right: 28px; border-right: 1px solid var(--line-soft); }
   .fact:last-child { border-right: 0; }
   .fact .v { font-family: var(--display); font-weight: 650; font-size: 20px; letter-spacing: -0.01em; }

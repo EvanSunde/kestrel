@@ -4,6 +4,7 @@
   import { api, openPath, openUrl, pickFolder, gamescopeFlags, type LutrisStatus, type PadInfo, type Settings } from "../api";
   import { app } from "../state.svelte";
   import { duration } from "../format";
+  import Imports from "../components/Imports.svelte";
   import Toggle from "../components/Toggle.svelte";
   import GamescopeEditor from "../components/GamescopeEditor.svelte";
 
@@ -107,6 +108,13 @@
         <section class="opts">
           <Toggle bind:checked={s.watch_folders} label="Watch folders for new games" hint="A game copied or installed into one of these folders shows up on its own." />
           <Toggle bind:checked={s.auto_metadata} label="Fetch art and details automatically" hint="Tries Steam, then GOG, then VNDB for visual novels." />
+          <label class="field">Minimum recorded session
+            <select class="input" bind:value={s.min_session_minutes}>
+              <option value={3}>3 minutes</option>
+              <option value={5}>5 minutes</option>
+            </select>
+            <small class="hint">Shorter launches won’t change playtime or recommendations. Existing history is preserved.</small>
+          </label>
           <Toggle bind:checked={s.import_steam} label="Include installed Steam games" hint="They launch through Steam; Kestrel still tracks their playtime." />
           <Toggle bind:checked={s.show_uninstalled} label="Show games that aren't installed" hint="Off hides them everywhere, including Big Picture. They stay reachable with the Not installed filter." />
         </section>
@@ -228,6 +236,7 @@
         </section>
 
       {:else if cat === "import"}
+        <section class="box"><Imports /></section>
         <section class="box">
           <h2>Lutris</h2>
           {#if !lutris}

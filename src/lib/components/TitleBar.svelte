@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Minus, Square, X, Gamepad2 } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, Minus, Square, X, Gamepad2 } from "@lucide/svelte";
   import { isTauri } from "../api";
   import { app } from "../state.svelte";
 
@@ -10,6 +10,8 @@
 </script>
 
 <div class="titlebar" data-tauri-drag-region data-nav-skip>
+  <button class="tb" title="Back (Alt + Left)" disabled={!app.canBack} onclick={() => app.back()}><ChevronLeft size={18} /></button>
+  <button class="tb" title="Forward (Alt + Right)" disabled={!app.canForward} onclick={() => app.forward()}><ChevronRight size={18} /></button>
   <div class="spacer" data-tauri-drag-region></div>
   {#if app.meta}
     <div class="status" data-tauri-drag-region>
@@ -33,6 +35,7 @@
   .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s ease-in-out infinite; flex-shrink: 0; }
   @keyframes pulse { 50% { opacity: 0.3; } }
   .tb { width: 38px; height: 30px; border: 0; background: transparent; color: var(--muted); border-radius: 7px; display: grid; place-items: center; cursor: pointer; }
-  .tb:hover { background: var(--raised); color: var(--text); }
+  .tb:disabled { opacity: .35; cursor: default; }
+  .tb:enabled:hover { background: var(--raised); color: var(--text); }
   .tb.close:hover { background: #c4433a; color: white; }
 </style>

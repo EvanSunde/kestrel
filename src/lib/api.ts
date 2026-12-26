@@ -153,7 +153,7 @@ export interface Runner { id: string; name: string; path: string; source: "manag
 export interface Flags { big_picture: boolean; fullscreen: boolean; tray: boolean; launch: string | null }
 export interface ReleaseInfo { source: string; tag: string; name: string; published_at: string; asset_url: string; asset_name: string; size: number; checksum_url: string; partial_size: number; installed: boolean; notes_url: string }
 export interface RunnerProgress { tag: string; stage: "download" | "retry" | "verify" | "extract" | "done" | "stopped"; done: number; total: number }
-export type MetaSource = "steam" | "gog" | "vndb";
+export type MetaSource = "steam" | "gog" | "vndb" | "openvgdb" | "libretro";
 export interface SearchHit { source: MetaSource; id: string; name: string; image: string; year: string; score: number }
 export interface LutrisStatus { found: boolean; path: string; games: number; installed: number; hours: number; imported: number }
 export interface LutrisImport { added: number; linked: number; updated: number; playtime_added: number; new_ids: number[] }
@@ -163,7 +163,7 @@ export interface Day { date: string; seconds: number }
 export interface GameTotal { game_id: number; title: string; cover: string; seconds: number; sessions: number; last_played: number | null }
 export interface RecentSession { game_id: number; title: string; cover: string; started_at: number; duration: number }
 export interface Overview {
-  total_playtime: number; total_sessions: number; games_played: number; library_size: number; completed: number; backlog: number;
+  total_playtime: number; total_sessions: number; games_played: number; library_size: number;
   avg_session: number; longest_session: RecentSession | null; current_streak: number; longest_streak: number;
   days: Day[]; top_all_time: GameTotal[]; top_range: GameTotal[]; genres: { genre: string; seconds: number }[];
   hours: number[]; weekdays: number[]; range_days: number; range_total: number; prev_range_total: number; range_sessions: number; recent: RecentSession[];
@@ -202,14 +202,16 @@ export async function on<T>(event: string, cb: (payload: T) => void): Promise<()
 export const api = {
   settings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings) => call<void>("save_settings", { settings }),
+  installationState: () => call<[number, boolean][]>("installation_state"),
   games: () => call<Game[]>("list_games"),
   game: (id: number) => call<Game>("get_game", { id }),
   updateGame: (game: Game) => call<Game>("update_game", { game }),
   deleteGame: (id: number, forget: boolean, deletePrefix: boolean) => call<void>("delete_game", { id, forget, deletePrefix }),
   clearIgnored: () => call<number>("clear_ignored"),
   scan: () => call<ScanResult>("scan_library"),
-  addGame: (exe: string, title?: string) => call<Game>("add_game", { exe, title }),
+  addGame: (exe: string, title?: string, skipMetadata = false) => call<Game>("add_game", { exe, title, skipMetadata }),
   installFromSetup: (setup: string, title: string) => call<number>("install_from_setup", { setup, title }),
+  searchRoms: (term:string, system:string, source:MetaSource) => call<SearchHit[]>("search_roms", {term,system,source}),
   searchMetadata: (term: string, source: MetaSource) => call<SearchHit[]>("search_metadata", { term, source }),
   applyMetadata: (id: number, source: MetaSource, sourceId: string, name?: string) => call<Game>("apply_metadata", { id, source, sourceId, name }),
   lutrisStatus: () => call<LutrisStatus>("lutris_status"),

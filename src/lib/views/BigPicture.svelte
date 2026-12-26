@@ -16,7 +16,7 @@
     { id: "unplayed", label: "Not played yet" },
   ] as const;
   type Tab = (typeof tabs)[number]["id"];
-  let tab = $state<Tab>((tabs.some((t) => t.id === app.ui.bpTab) ? app.ui.bpTab : "recent") as Tab);
+  let tab = $state<Tab>((!app.recent.length && app.ui.bpTab === "recent" ? "all" : tabs.some((t) => t.id === app.ui.bpTab) ? app.ui.bpTab : "recent") as Tab);
   let index = $state(0);
   let restored = false;
   let sheet = $state(false);
@@ -26,10 +26,10 @@
   let time = $state(new Date());
 
   const list = $derived.by(() => {
+    if (tab === "recent") return app.recent;
     let gs = app.games.filter((g) => !g.hidden && (app.settings?.show_uninstalled || g.installed));
     if (tab === "favorites") gs = gs.filter((g) => g.favorite);
     if (tab === "unplayed") gs = gs.filter((g) => !g.playtime);
-    if (tab === "recent") return [...gs].sort((a, b) => (b.last_played ?? 0) - (a.last_played ?? 0) || b.added_at - a.added_at);
     return [...gs].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
   });
   const cur = $derived<Game | undefined>(list[Math.min(index, list.length - 1)]);
@@ -229,16 +229,16 @@
   .right { display: flex; align-items: center; gap: 22px; }
   .time { font-family: var(--display); font-size: 24px; font-weight: 600; }
   .close { border: 0; background: rgb(255 255 255 / 0.1); color: var(--text); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
-  main { display: grid; align-content: end; gap: 34px; padding-bottom: 20px; min-height: 0; }
-  .info { padding: 0 56px; display: grid; gap: 16px; justify-items: start; }
-  .logo { max-width: min(560px, 50vw); max-height: 170px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 8px 30px rgb(0 0 0 / 0.7)); }
+  main { display: grid; grid-template-rows: minmax(0,1fr) auto; gap: min(3vh,34px); padding-bottom: 12px; min-height: 0; }
+  .info { align-self:end; padding: 0 56px; display: grid; gap: 16px; justify-items: start; }
+  .logo { max-width: min(560px, 50vw); max-height: min(17vh, 170px); object-fit: contain; object-position: left bottom; filter: drop-shadow(0 8px 30px rgb(0 0 0 / 0.7)); }
   h1 { font-size: clamp(44px, 6vw, 88px); font-weight: 750; letter-spacing: -0.035em; font-variation-settings: "wdth" 85; max-width: 14ch; text-wrap: balance; text-shadow: 0 6px 40px rgb(0 0 0 / 0.6); }
   .meta { display: flex; gap: 28px; font-size: 19px; color: rgb(232 235 243 / 0.8); }
   .meta b { color: var(--text); font-weight: 700; }
   .live { color: var(--ok); font-weight: 600; }
-  .row { position: relative; display: flex; gap: 22px; overflow-x: auto; padding: 30px 56px 34px; scroll-padding: 0 40vw; scrollbar-width: none; }
+  .row { --poster: clamp(130px, min(17vw, 24vh), 275px); position: relative; display: flex; gap: 28px; overflow-x: auto; padding: 30px 56px 34px; scroll-padding: 0 40vw; scrollbar-width: none; }
   .row::-webkit-scrollbar { display: none; }
-  .card { flex: 0 0 auto; width: clamp(150px, 12.5vw, 230px); aspect-ratio: 2 / 3; border-radius: 14px; overflow: hidden; border: 0; padding: 0; position: relative; cursor: pointer; opacity: 0.55; transform: scale(0.94); transition: transform 0.28s var(--ease), opacity 0.28s, box-shadow 0.28s; background: var(--surface); font-size: 20px; }
+  .card { flex: 0 0 auto; width: var(--poster); height: calc(var(--poster) * 1.5); border-radius: 14px; overflow: hidden; border: 0; padding: 0; position: relative; cursor: pointer; opacity: 0.55; transform: scale(0.94); transition: transform 0.28s var(--ease), opacity 0.28s, box-shadow 0.28s; background: var(--surface); font-size: 20px; }
   .card.on { opacity: 1; transform: scale(1.1); box-shadow: 0 0 0 4px var(--text), 0 30px 60px -10px rgb(0 0 0 / 0.8), 0 0 80px -10px color-mix(in srgb, var(--glow) 60%, transparent); z-index: 2; }
   .card.running::after { content: ""; position: absolute; top: 10px; left: 10px; width: 12px; height: 12px; border-radius: 50%; background: var(--ok); }
   .card.gone :global(img), .card.gone :global(.fallback) { filter: grayscale(0.9) brightness(0.5); }
@@ -261,4 +261,13 @@
   dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; }
   .desc { color: var(--text-2); font-size: 16px; line-height: 1.6; }
   .back-hint { display: flex; align-items: center; gap: 10px; color: var(--muted); margin-top: auto; }
+  @media (max-height: 740px), (max-width: 1030px) {
+    header { padding: 16px 36px }
+    .tabs button,.time { font-size: 18px }
+    .info { gap: 10px; padding: 0 36px }
+    .meta { font-size: 16px; gap: 18px }
+    h1 { font-size: min(6vh,44px); max-width: 28ch; display:-webkit-box; -webkit-line-clamp:2; line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+    .row { padding:24px 36px; gap:22px }
+    footer { padding: 10px 36px 20px; gap: 24px }
+  }
 </style>

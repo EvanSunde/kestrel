@@ -16,17 +16,17 @@ Built with Tauri 2 (Rust backend, Svelte 5 UI), so it starts fast and uses littl
 - Imports installed Steam games. They launch through Steam and their playtime is still tracked.
 - Watches your folders: copy or install a game and it appears on its own.
 - Matches each game automatically, trying **Steam** (with **ProtonDB tier**), then **GOG**, then **VNDB** for visual novels. You get cover, background, logo, description, genres, developer and release date. SteamGridDB (optional key) fills remaining art gaps.
-- Lets you fix a wrong match by searching Steam, GOG or VNDB, or set your own cover, background or logo.
+- Lets you fix a wrong match by searching Steam, GOG, VNDB, OpenVGDB or Libretro, or set your own cover, background or logo.
 - Keeps games that aren't installed (imported, or files moved) in the library, dimmed, with their playtime. **Locate** re-links them.
 
 **ROMs and visual novels**
 - Go to **Settings → Import → ROMs**. Select a folder for one system, a Linux emulator executable and any arguments it needs. Kestrel passes the ROM path as the last argument. Adjust individual games under **Launch**.
-- Kestrel scans common cartridge, disc and archive formats, including ZIP and 7z. Use a dedicated ROM folder. EmulationStation’s `gamelist.xml` in that folder supplies names, descriptions, dates, studios, genres and local covers. Artwork must be inside the selected folder. Repeating the import skips existing games. For a game missing metadata, use **Find metadata**.
-- **Settings → Import → VNDB** connects with a [VNDB token](https://vndb.org/u/tokens) granted only `listread`. Browse your list, open matched games and confirm individual status and rating imports. Kestrel keeps the token in memory until disconnect or exit. It never writes to VNDB.
+- Kestrel scans common cartridge, disc and archive formats, including ZIP and 7z. Use a dedicated ROM folder. EmulationStation’s `gamelist.xml` in that folder supplies names, descriptions, dates, studios, genres and local covers. Artwork must be inside the selected folder. Repeating the import skips existing games. Open **Find metadata → ROMs** to search OpenVGDB by title and console and choose a regional release. The first search downloads a verified 9 MB catalog for offline searches. **Libretro** searches alternate box art by console and keeps the game details intact.
+- Open **Discover → Visual novels** or **Settings → Import → VNDB** and connect with a [VNDB token](https://vndb.org/u/tokens) granted only `listread`. Browse covers, summaries, scores and reading times, search by title or filter by list. Play a match, link an existing game or choose its executable. Confirm each import to bring in reading time, your rating and Finished or Dropped status. Kestrel keeps the token in memory until disconnect or exit. It never writes to VNDB.
 
 **Discover and plan**
 - **Discover** ranks installed games on your device using favorites, ratings, status, playtime, session count and recency. Genre, tags and developer similarities explain the suggestions. Hidden, dropped and low-rated games are excluded.
-- **Find new games** can search Steam by title. **Get recommendations** asks Steam for games similar to up to three Steam IDs, then merges those lists locally and removes owned titles. Public similarity results are cached for a day.
+- **Discover → New games** searches Steam by title. When automatic metadata is on, opening Discover looks up similar games for up to three Steam IDs. With it off, choose **Load suggestions** to opt in for this visit. Kestrel caches similarity lists for a day, ranks the results locally and filters out owned titles. Hide individual suggestions or restore them later.
 - **Time to beat** in the game overview shows VNDB reading time when available. For other games, opt in to a title lookup for HowLongToBeat estimates on matching GOG pages. Results are cached for 30 days. Coverage depends on the store listing.
 
 **Proton, managed**
@@ -59,11 +59,17 @@ This option defaults to off. It tells Wine or Proton to prefer local Online-Fix,
 - **Lutris**: games (installed or not), executables, arguments, environment variables, Wine prefixes (optional), cover art, last played and playtime. Games already in Kestrel are matched, not duplicated, and re-running only adds new hours. Emulator and other runners launch through Lutris.
 - **Steam playtime** for every library game with a Steam app id, without double-counting time Kestrel already tracked.
 
+**Automatic progress**
+- A running game or a session recorded in the past 30 days counts as **Playing**. Unplayed games and games idle for 30 days move to **Backlog**.
+- Uninstalling a played, unfinished game shows **Dropped**. You can also mark a game dropped from its menu. A new recorded session resumes tracking.
+- Use **Mark complete** when you finish. **Completed** survives replays and uninstalling. **Undo completion** restores automatic tracking.
+- **Recent** shows installed games with play history. Click a progress label to filter the library.
+
 **Playtime you can trust**
 Every child process gets a marker in its environment, and a session only ends when the last process carrying it exits. Wine's detached processes are counted, and launchers that exit early don't end the session. Steam games are followed by their `SteamAppId`. Under **Settings → Library**, choose a minimum of three minutes (default) or five. Shorter launches leave playtime, last played and session count unchanged. Existing history and imported playtime are preserved.
 
 **Statistics**
-Hours in the last 7/30/90/365 days with a comparison to the previous period, a 12-month activity heatmap, hours per day/week (with a table view), most played, genres, time of day, day of week, streaks, average and longest sessions, recent sessions. Choose **Weekly** for Monday-based weeks. The first and last bars include only the selected dates. Click a day, week, hour or weekday to inspect its sessions. Sessions crossing midnight contribute only the overlapping time. Streaks still require five minutes per day. Game pages include a clickable 16-week chart and session history.
+Hours in the last 7/30/90/365 days with a comparison to the previous period, a 12-month activity heatmap, hours per day/week (with a table view), most played, genres, time of day, day of week, streaks, average and longest sessions, recent sessions. Choose **Weekly** for Monday-based weeks. The first and last bars include only the selected dates. Click a day, week, hour or weekday to inspect its sessions in a side panel. Step between periods, open a game, or press Escape to close the panel. Sessions crossing midnight contribute only the overlapping time. Streaks still require five minutes per day. Game pages include a clickable 16-week chart and session history.
 
 **Saves**
 - Finds save locations with the [Ludusavi](https://github.com/mtkennerly/ludusavi) manifest (24k+ games), resolved inside each game's Proton prefix.
@@ -122,7 +128,10 @@ sudo pacman -S umu-launcher gamemode lib32-gamemode mangohud lib32-mangohud game
 
 ## One-click install for others
 
-Push a tag (`git tag v0.1.0 && git push --tags`). `.github/workflows/release.yml` builds the **Arch package**, **AppImage**, **.deb** and **.rpm** and attaches them with SHA-256 checksums to a draft GitHub release. The AppImage runs on any distro: download, `chmod +x`, run.
+Each push or merge to `main` runs tests, builds the x86-64 Arch package, AppImage, DEB and RPM, and publishes them together with `SHA256SUMS` on GitHub. The release workflow increments the patch version automatically, then pushes the version commit and tag together after the build passes. A newer push supersedes an older build that has yet to publish.
+
+For a minor or major release, run `node scripts/release-version.mjs 0.6.0` with the desired version and commit the changes before merging. Optionally include release notes in `docs/releases/v0.6.0.md`. To retry an interrupted publication, run **Actions → Release → Run workflow** on `main`. An already published version at the same commit is skipped.
+
 
 ## Develop
 

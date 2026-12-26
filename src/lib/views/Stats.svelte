@@ -17,6 +17,11 @@
 
   $effect(() => { let active = true; app.games; app.statsRevision; api.stats(range).then((r) => { if (active) o = r; }); return () => { active = false; }; });
 
+  const progressCounts = $derived.by(() => {
+    const counts = {backlog:0, completed:0, playing:0, dropped:0};
+    for (const g of app.games) if (!g.hidden) counts[app.status(g)]++;
+    return counts;
+  });
   const delta = $derived(o && o.prev_range_total > 0 ? Math.round(((o.range_total - o.prev_range_total) / o.prev_range_total) * 100) : null);
 
   // Heatmap: 53 weeks × 7 days, Monday-first columns.
@@ -124,8 +129,8 @@
         <div class="tile"><span class="v num">{o.current_streak}<small>{o.current_streak === 1 ? "day" : "days"}</small></span><span class="k">Current streak</span></div>
         <div class="tile"><span class="v num">{o.longest_streak}<small>{o.longest_streak === 1 ? "day" : "days"}</small></span><span class="k">Longest streak</span></div>
         <div class="tile"><span class="v num">{duration(o.avg_session)}</span><span class="k">Average session</span></div>
-        <div class="tile"><button class="link" onclick={() => app.library("completed")}>{o.completed} completed</button>
-          <button class="link" onclick={() => app.library("backlog")}>{o.backlog} in backlog</button></div>
+        <div class="tile"><button class="link" onclick={() => app.library("completed")}>{progressCounts.completed} completed</button>
+          <button class="link" onclick={() => app.library("backlog")}>{progressCounts.backlog} in backlog</button></div>
       </div>
     </section>
 

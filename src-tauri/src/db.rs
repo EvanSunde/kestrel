@@ -163,6 +163,16 @@ impl Db {
         Ok(Db(Arc::new(Mutex::new(conn))))
     }
 
+    // Focus changes need only the launch targets, never artwork or descriptions.
+    pub fn install_targets(&self) -> Result<Vec<(i64, GameKind, String, Option<i64>, bool)>> {
+        let c = self.0.lock();
+        let mut st = c.prepare("SELECT id,kind,exe,steam_appid,uninstalled FROM games")?;
+        let rows = st.query_map([], |r| Ok((
+            r.get(0)?, GameKind::parse(&r.get::<_, String>(1)?), r.get(2)?, r.get(3)?, r.get(4)?,
+        )))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     pub fn list_games(&self) -> Result<Vec<Game>> {
         let c = self.0.lock();
         let mut st = c.prepare(&format!("SELECT {COLS} FROM games ORDER BY title COLLATE NOCASE"))?;
@@ -254,7 +264,8 @@ impl Db {
             params![game_id, started, ended, dur],
         )?;
         c.execute(
-            "UPDATE games SET playtime = playtime + ?2, last_played = ?3, play_count = play_count + 1 WHERE id=?1",
+            "UPDATE games SET playtime = playtime + ?2, last_played = ?3, play_count = play_count + 1,
+             status = CASE WHEN status = 'completed' THEN status ELSE 'none' END WHERE id=?1",
             params![game_id, dur, ended],
         )?;
         c.commit()?;
@@ -325,5 +336,29 @@ impl Db {
     pub fn kv_set(&self, key: &str, value: &str) -> Result<()> {
         self.0.lock().execute("INSERT INTO kv(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recorded_play_resumes_a_dropped_game_and_preserves_completion() {
+        let db = Db::in_memory();
+        let mut game = Game::new("Test", GameKind::Native, "/demo", "/");
+        game.status = "dropped".into();
+        let id = db.insert_game(&game).unwrap();
+        assert_eq!(db.install_targets().unwrap(), vec![(id, GameKind::Native, "/demo".into(), None, false)]);
+        db.add_session(id, 1000, 1300).unwrap();
+        let mut resumed = db.get_game(id).unwrap();
+        assert_eq!(resumed.status, "none");
+        assert_eq!(resumed.last_played, Some(1300));
+        resumed.status = "completed".into();
+        db.update_game(&resumed).unwrap();
+        db.add_session(id, 1500, 1800).unwrap();
+        let replayed = db.get_game(id).unwrap();
+        assert_eq!(replayed.status, "completed");
+        assert_eq!(replayed.playtime, 600);
     }
 }

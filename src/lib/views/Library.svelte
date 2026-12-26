@@ -46,7 +46,7 @@
       case "uninstalled": gs = gs.filter((g) => !g.installed); break;
       case "rom": gs = gs.filter((g) => g.origin === "rom"); break;
       case "played": gs = gs.filter((g) => g.playtime > 0); break;
-      case "dropped": case "playing": case "backlog": case "completed": gs = gs.filter((g) => g.status === filter); break;
+      case "dropped": case "playing": case "backlog": case "completed": gs = gs.filter((g) => app.status(g) === filter); break;
       case "unplayed": gs = gs.filter((g) => !g.playtime); break;
       case "windows": case "native": case "steam": gs = gs.filter((g) => g.kind === filter && g.origin !== "rom"); break;
     }
@@ -61,7 +61,7 @@
   });
 
   const continuing = $derived(
-    app.games.filter((g) => g.last_played && !g.hidden && g.installed).sort((a, b) => (b.last_played ?? 0) - (a.last_played ?? 0)).slice(0, 3)
+    app.recent.filter(g => app.status(g) === "playing").slice(0,3)
   );
   const showShelf = $derived(!app.search && (filter === "all" || filter === "installed") && !app.ui.libGenre && continuing.length > 0);
 
@@ -218,16 +218,16 @@
   .sort { width: 170px; height: 38px; }
 
   .shelf { display: grid; gap: 14px; }
-  .shelf-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .shelf-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
   .wide { position: relative; }
-  .wide-art { position: relative; width: 100%; aspect-ratio: 16 / 7.2; border-radius: 16px; overflow: hidden; border: 0; padding: 0; cursor: pointer; background: var(--surface); display: block; transition: transform 0.25s var(--ease); }
+  .wide-art { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; border: 0; padding: 0; cursor: pointer; background: var(--surface); display: block; transition: transform 0.25s var(--ease); }
   .wide-art:hover { transform: translateY(-3px); }
   .wide-art > img { width: 100%; height: 100%; object-fit: cover; }
   .wide-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(10 13 21 / 0.92) 0%, rgb(10 13 21 / 0.45) 55%, transparent), linear-gradient(0deg, rgb(10 13 21 / 0.6), transparent 60%); }
-  .wide-info { position: absolute; left: 20px; right: 120px; bottom: 18px; display: grid; gap: 8px; justify-items: start; text-align: left; }
+  .wide-info { position: absolute; left: 20px; right: 94px; bottom: 18px; display: grid; gap: 8px; justify-items: start; text-align: left; }
   .logo { max-width: 72%; max-height: 64px; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 4px 12px rgb(0 0 0 / 0.6)); }
   .wide-title { font-family: var(--display); font-weight: 700; font-size: 22px; line-height: 1.05; color: white; text-wrap: balance; }
-  .wide-sub { font-size: 12.5px; color: var(--text-2); display: flex; gap: 14px; }
+  .wide-sub { font-size: 12.5px; color: var(--text-2); display: flex; flex-wrap:wrap; gap: 3px 12px; }
   .resume { position: absolute; right: 16px; bottom: 16px; }
 
   .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

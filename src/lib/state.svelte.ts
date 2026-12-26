@@ -1,3 +1,4 @@
+import { progress, recentGames, inactiveAfter } from "./recommend";
 import { localDay } from "./format";
 import { api, on, pickFile, type Game, type ReleaseInfo, type RunnerProgress, type RunningInfo, type Settings, type Backup } from "./api";
 
@@ -18,6 +19,7 @@ export interface UiState {
   libGenre: string;
   statsRange: number;
   statsWeekly: boolean;
+  dismissed: string[];
   settingsCat: string;
   runnersSource: string;
   gameTab: Record<string, string>;
@@ -28,7 +30,7 @@ export interface UiState {
 
 const UI_KEY = "kestrel.ui.v1";
 function loadUi(): UiState {
-  const d: UiState = { libFilter: "all", libSort: "recent", libGenre: "", statsRange: 30, statsWeekly: false, settingsCat: "library", runnersSource: "ge", gameTab: {}, bpTab: "recent", bpGameId: null, scroll: {} };
+  const d: UiState = { libFilter: "all", libSort: "recent", libGenre: "", statsRange: 30, statsWeekly: false, dismissed: [], settingsCat: "library", runnersSource: "ge", gameTab: {}, bpTab: "recent", bpGameId: null, scroll: {} };
   try { return { ...d, ...JSON.parse(localStorage.getItem(UI_KEY) ?? "{}") }; } catch { return d; }
 }
 
@@ -47,7 +49,17 @@ type Dialog =
 
 class AppState {
   games = $state<Game[]>([]);
+  progressTime = $state(Math.floor(Date.now()/1000));
+  recent = $derived(recentGames(this.games));
+  status(g: Game) {
+    const run = this.running[g.id];
+    return progress(g, this.progressTime, !!run && !run.tool);
+  }
   statsRevision = $state(0);
+  discoverTab = $state<"forYou" | "store" | "vndb">("forYou");
+  vnPage = $state(1);
+  vnLabel = $state(0);
+  vnTerm = $state("");
   discoverUnplayed = $state(false);
   discoverLimit = $state(12);
   settings = $state<Settings | null>(null);
@@ -228,12 +240,42 @@ class AppState {
         const timer = setInterval(updateClock, 1000);
         return () => clearInterval(timer);
       });
+      // One wake-up at the next inactivity boundary, even if the window stays open.
+      $effect(() => {
+        let next = Infinity;
+        for (const g of this.games) {
+          if (!g.last_played) continue;
+          const due = g.last_played + inactiveAfter;
+          if (due > this.progressTime) next = Math.min(next, due);
+        }
+        if (!Number.isFinite(next)) return;
+        const timer = setTimeout(() => {
+          this.progressTime = Math.floor(Date.now() / 1000);
+        }, Math.min(2_147_483_647, next * 1000 - Date.now()));
+        return () => clearTimeout(timer);
+      });
       $effect(() => {
         const snap = JSON.stringify(this.ui);
         try { localStorage.setItem(UI_KEY, snap); } catch { /* storage full or disabled */ }
       });
     });
     await this.refresh();
+    // Uninstalls can happen outside Kestrel. Recheck on return without polling
+    // or replacing game objects while an editor is open.
+    let checking = false;
+    window.addEventListener("focus", async () => {
+      if (checking) return;
+      checking = true;
+      this.progressTime = Math.floor(Date.now()/1000);
+      try {
+        const installed = new Map(await api.installationState());
+        for (const game of this.games) {
+          const present = installed.get(game.id);
+          if (present !== undefined && game.installed !== present) game.installed = present;
+        }
+      } catch (error) { console.warn("Could not recheck installed games", error); }
+      finally { checking = false; }
+    });
     const r = await api.running();
     for (const [k, v] of Object.entries(r)) this.running[Number(k)] = v;
     const flags = await api.startupFlags().catch(() => null);
@@ -250,6 +292,7 @@ class AppState {
     on<RunningInfo>("game-started", (i) => (this.running[i.game_id] = i));
     on<{ game_id: number; duration: number; recorded: boolean; tool: boolean }>("game-stopped", (e) => {
       delete this.running[e.game_id];
+      this.progressTime = Math.floor(Date.now()/1000);
       if (e.recorded) this.statsRevision++;
       this.refreshGame(e.game_id);
       const g = this.byId(e.game_id);

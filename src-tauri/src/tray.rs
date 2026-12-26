@@ -14,7 +14,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     m.append(&MenuItem::with_id(app, "toggle", if visible { "Hide Kestrel" } else { "Show Kestrel" }, true, None::<&str>)?)?;
 
     let running: Vec<i64> = st.running.lock().values().filter(|r| !r.tool).map(|r| r.game_id).collect();
-    let games = st.db.list_games().unwrap_or_default();
+    let mut games = st.db.list_games().unwrap_or_default();
+    games.retain(|g| running.contains(&g.id) || (g.last_played.is_some() && !g.hidden));
+    crate::commands::mark_installed(&mut games);
     if !running.is_empty() {
         m.append(&PredefinedMenuItem::separator(app)?)?;
         for id in &running {
@@ -24,7 +26,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
     }
 
-    let mut recent: Vec<_> = games.iter().filter(|g| g.last_played.is_some() && !g.hidden && !g.uninstalled && !running.contains(&g.id)).collect();
+    let mut recent: Vec<_> = games.iter().filter(|g| g.last_played.is_some() && !g.hidden && g.installed && !running.contains(&g.id)).collect();
     recent.sort_by(|a, b| b.last_played.cmp(&a.last_played));
     if !recent.is_empty() {
         m.append(&PredefinedMenuItem::separator(app)?)?;

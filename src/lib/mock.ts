@@ -36,7 +36,7 @@ const games: Game[] = seeds.map(([title, appid, genres, dev, hrs, tier, kind], i
   cover: appid ? cdn(appid, "library_600x900_2x.jpg") : "", hero: appid ? cdn(appid, "library_hero.jpg") : "", logo: appid ? cdn(appid, "logo.png") : "", icon: "",
   protondb_tier: tier, metacritic: appid ? 87 : null, favorite: [0, 3, 6].includes(i), hidden: false,
   status: (["playing", "playing", "completed", "playing", "playing", "completed", "completed", "playing", "backlog", "backlog", "none", "none", "playing", "backlog", "none", "none"] as const)[i],
-  rating: i < 4 ? 5 : null, playtime: hrs * 3600 + i * 517, last_played: hrs ? now - i * day * 1.7 - 3600 : null, play_count: hrs ? Math.round(hrs / 2) : 0,
+  rating: i < 4 ? 5 : null, playtime: hrs ? hrs * 3600 + i * 517 : 0, last_played: hrs ? now - i * day * 1.7 - 3600 : null, play_count: hrs ? Math.round(hrs / 2) : 0,
   added_at: now - i * day * 9, notes: "", save_paths: [], metadata_source: appid ? "steam" : "none",
   gog_id: null, vndb_id: null, vndb_minutes: null, imported_playtime: i === 3 ? 40 * 3600 : 0, uninstalled: i === 16, origin: i === 16 ? "lutris" : "scan", origin_ref: i === 16 ? "12" : "", installed: i !== 16,
 }));
@@ -72,7 +72,6 @@ function overview(range: number): Overview {
   share.forEach((s) => games.find((g) => g.id === s.game_id)!.genres.forEach((x) => genreMap.set(x, (genreMap.get(x) ?? 0) + s.seconds)));
   return {
     total_playtime: games.reduce((a, g) => a + g.playtime, 0), total_sessions: 412, games_played: played.length, library_size: games.length,
-    completed: games.filter((g) => g.status === "completed").length, backlog: games.filter((g) => g.status === "backlog").length,
     avg_session: 5520, longest_session: { game_id: 4, title: "Baldur's Gate 3", cover: "", started_at: now - 40 * day, duration: 9.4 * 3600 },
     current_streak: 6, longest_streak: 23, days, top_all_time: played.slice(0, 10).map((g) => tot(g, 1)), top_range: share,
     genres: [...genreMap].map(([genre, seconds]) => ({ genre, seconds })).sort((a, b) => b.seconds - a.seconds),
@@ -105,6 +104,7 @@ export async function handle(cmd: string, a: any = {}): Promise<unknown> {
   switch (cmd) {
     case "get_settings": return structuredClone(settings);
     case "save_settings": settings = a.settings; return;
+    case "installation_state": return games.map(g => [g.id,g.installed]);
     case "list_games": return structuredClone(games);
     case "get_game": return structuredClone(games.find((g) => g.id === a.id));
     case "update_game": { const i = games.findIndex((g) => g.id === a.game.id); games[i] = a.game; return a.game; }
@@ -147,9 +147,28 @@ export async function handle(cmd: string, a: any = {}): Promise<unknown> {
     case "import_roms": return 0;
     case "vndb_account": return a.disconnect ? (demoUser = null) : demoUser;
     case "vndb_login": return demoUser = "Demo";
-    case "vndb_list": return { more:false, results:[{id:"v2002",vote:90,labels:[{label:"Finished"}],vn:{title:"Steins;Gate",length_minutes:2160}}] };
+    case "vndb_list": {
+      const results = [
+        {id:"v2002",vote:90,labels:[{id:2,label:"Finished"}],vn:{title:"Steins;Gate",length_minutes:2160,released:"2009-10-15",rating:90,developers:[{name:"5pb."}],description:"A group of friends in Akihabara discovers a way to send messages into the past.",image:{thumbnail:cdn(412830,"library_600x900.jpg"),sexual:0,violence:0}}},
+        {id:"v1405",vote:null,labels:[{id:5,label:"Wishlist"}],vn:{title:"The House in Fata Morgana",length_minutes:1700,released:"2012-12-31",rating:89,developers:[{name:"NOVECT"}],description:"An old mansion holds stories from different eras.",image:{thumbnail:cdn(303310,"library_600x900.jpg"),sexual:0,violence:0}}},
+      ];
+      return {more:false,results:results.filter(e=>(!a.label || e.labels[0].id===a.label) && e.vn.title.toLowerCase().includes((a.search||"").toLowerCase()))};
+    }
+    case "search_roms": return [{source:a.source,id:"52000",name:"Metroid Fusion",image:"",year:"GBA · Europe · Nov 17, 2002",score:1}];
+    case "apply_metadata": {
+      const g = games.find(g=>g.id===a.id)!;
+      if(a.name) g.title=a.name;
+      g.metadata_source=a.source;
+      return structuredClone(g);
+    }
     case "beat_times": return a.lookup && a.id === 1 ? {source:"HowLongToBeat via GOG", url:"https://www.gog.com/en/game/hollow_knight", times:[["Main",1620],["Main + Sides",2490],["Completionist",3930]]} : null;
-    case "similar_games": return [{source:"steam", id:"1030300", name:"Hollow Knight: Silksong", image:cdn(1030300,"header.jpg"), year:"",score:1}];
+    case "similar_games": {
+      const related: Record<number,[number,string][]> = {
+        367520: [[1030300,"Hollow Knight: Silksong"],[387290,"Ori and the Blind Forest"]],
+        1086940: [[640820,"Pathfinder: Kingmaker"],[1184370,"Pathfinder: Wrath of the Righteous"]]
+      };
+      return (related[a.appid] ?? [[570940,"Dark Souls Remastered"],[1627720,"Lies of P"]]).map(([id,name])=>({source:"steam",id:String(id),name,image:cdn(id,"header.jpg"),year:"",score:1}));
+    }
     case "search_metadata": return a.source === "gog"
       ? [{ source: "gog", id: "1308320804", name: "Hollow Knight", image: "", year: "2017", score: 1 }]
       : [{ source: "steam", id: "367520", name: "Hollow Knight", image: cdn(367520, "capsule_231x87.jpg"), year: "", score: 1 }, { source: "steam", id: "1030300", name: "Hollow Knight: Silksong", image: cdn(1030300, "capsule_231x87.jpg"), year: "", score: 0.8 }];

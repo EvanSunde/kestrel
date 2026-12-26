@@ -59,6 +59,11 @@
     });
   });
 
+  async function setProgress(g: Game, status: Game["status"]) {
+    try { await app.save({ ...g, status }); }
+    catch (e) { app.toast(String(e), "error"); }
+  }
+
   function more(e: MouseEvent) {
     if (!game) return;
     const g = game;
@@ -66,6 +71,7 @@
     menu = {
       x: r.left, y: r.bottom + 6,
       items: [
+        ...(g.status === "completed" ? [] : [{ label: g.status === "dropped" ? "Resume automatic tracking" : "Mark as dropped", run: () => setProgress(g, g.status === "dropped" ? "none" : "dropped") }]),
         { label: "Open install folder", run: () => openPath(g.install_dir) },
         { label: "Add to app menu", run: async () => { try { await api.desktopEntry(g.id); app.toast("Added to your app menu", "success"); } catch (e) { app.toast(String(e), "error"); } } },
         { label: "Find metadata…", run: () => (app.dialog = { kind: "match", id: g.id }) },
@@ -111,6 +117,9 @@
           <button class="btn icon round" class:fav={game.favorite} onclick={() => app.save({ ...game, favorite: !game.favorite })} title={game.favorite ? "Remove from favorites" : "Add to favorites"}>
             <Star size={18} fill={game.favorite ? "currentColor" : "none"} />
           </button>
+          <button class="btn finish" class:done={game.status === "completed"} onclick={() => setProgress(game!, game!.status === "completed" ? "none" : "completed")}>
+            {game.status === "completed" ? "Undo completion" : "Mark complete"}
+          </button>
           <button class="btn icon round" onclick={() => openPath(game.install_dir)} title="Open install folder"><FolderOpen size={18} /></button>
           <button class="btn icon round" onclick={more} title="More"><MoreHorizontal size={18} /></button>
         </div>
@@ -121,16 +130,9 @@
       <div class="fact"><span class="v num">{game.playtime ? hours(game.playtime) : "0"}<small>h</small></span><span class="k">Played</span></div>
       <div class="fact"><span class="v">{ago(game.last_played)}</span><span class="k">Last played</span></div>
       <button class="fact" title="View sessions in the 30 days up to your last play" onclick={() => app.recentSessions(game!)}><span class="v num">{game.play_count}</span><span class="k">Sessions ↗</span></button>
-      <label class="fact">
-        <select class="v" aria-label="Game status" value={game.status} onchange={e => app.save({ ...game!, status:e.currentTarget.value as Game["status"] })}>
-          <option value="none">No status</option>
-          <option value="backlog">Backlog</option>
-          <option value="playing">Playing</option>
-          <option value="completed">Completed</option>
-          <option value="dropped">Dropped</option>
-        </select>
-        <span class="k">Progress</span>
-      </label>
+      <button class="fact progress" data-status={app.status(game)} title="Show games with this progress" onclick={() => app.library(app.status(game!))}>
+        <span class="v">{app.status(game)}</span><span class="k">{game.status === "completed" ? "Finished" : "Progress"}</span>
+      </button>
       {#if game.protondb_tier && game.kind !== "native"}
         <div class="fact"><span class="v tier" style="color:{tierColor[game.protondb_tier] ?? 'var(--text)'}">{game.protondb_tier[0].toUpperCase() + game.protondb_tier.slice(1)}</span><span class="k">ProtonDB</span></div>
       {/if}
@@ -181,9 +183,11 @@
   .round.fav { color: var(--accent); }
 
   .facts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 0; margin: 8px 40px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
-  button.fact,.fact select { cursor:pointer; text-align:left; background:transparent; border:0 }
-  .fact option { background:var(--surface); color:var(--text) }
-  button.fact:hover,.fact select { color:var(--accent) }
+  button.fact { cursor:pointer; text-align:left; background:transparent; border:0 }
+  .progress .v { text-transform:capitalize; color:var(--slate) }
+  .progress[data-status="playing"] .v { color:var(--accent) }
+  .progress[data-status="completed"] .v,.finish.done { color:var(--ok) }
+  button.fact:hover { color:var(--accent) }
   .fact { display: grid; padding: 16px 28px 16px 0; margin-right: 28px; border-right: 1px solid var(--line-soft); }
   .fact:last-child { border-right: 0; }
   .fact .v { font-family: var(--display); font-weight: 650; font-size: 20px; letter-spacing: -0.01em; }

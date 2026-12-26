@@ -6,6 +6,7 @@
   import Cover from "./Cover.svelte";
 
   let { game, oncontext }: { game: Game; oncontext?: (e: MouseEvent, g: Game) => void } = $props();
+  const status = $derived(app.status(game));
   const running = $derived(!!app.running[game.id]);
 </script>
 
@@ -29,7 +30,7 @@
   <div class="meta" onclick={() => app.go({ name: "game", id: game.id })}>
     <span class="title" title={game.title}>{game.title}</span>
     <span class="sub num">
-      {#if game.status !== "none"}<button class="status" data-status={game.status} onclick={(e) => { e.stopPropagation(); app.library(game.status); }}>{game.status}</button>{/if}
+      <button class="status" data-status={status} onclick={(e) => { e.stopPropagation(); app.library(status); }}>{status}</button>
       {game.playtime ? duration(game.playtime, true) : !game.installed ? "Not installed" : game.kind === "steam" ? "Steam" : "New"}</span>
   </div>
 </div>
@@ -55,6 +56,8 @@
   .meta { display: grid; gap: 1px; padding: 0 2px; min-width: 0; cursor: pointer; }
   .title { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .status { cursor:pointer; padding:0; background:none; border:none; color:var(--accent); text-transform:capitalize; margin-right:6px }
+  .status::before { content:""; display:inline-block; width:6px; height:6px; border-radius:100%; margin:0 5px 2px 0; background:currentColor }
+  .status[data-status="backlog"] { color:var(--slate) }
   .status[data-status="completed"] { color:var(--ok) }
   .status[data-status="dropped"] { color:var(--muted) }
   .status:hover { text-decoration:underline }

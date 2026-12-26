@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { profile, combine, preference } from "../src/lib/recommend.ts";
+import { profile, combine, preference, progress, recentGames } from "../src/lib/recommend.ts";
 
 const now = 1800000000;
 const game = (id, fields = {}) => ({
@@ -37,4 +37,26 @@ test("similar titles merge across seeds and exclude games already owned", () => 
   assert.equal(results.length,1);
   assert.equal(results[0].hit.id,"3");
   assert.equal(results[0].reasons.length,2);
+});
+
+test("progress follows real sessions and install state without guessing an ending", () => {
+  const g = game(1);
+  assert.equal(progress(g,now),"backlog");
+  assert.equal(progress(g,now,true),"playing");
+  Object.assign(g,{last_played:now,playtime:350});
+  assert.equal(progress(g,now+29*86400),"playing");
+  assert.equal(progress(g,now+30*86400),"backlog");
+  g.installed=false;
+  assert.equal(progress(g,now),"dropped");
+  assert.equal(profile([g],now).seeds.length,0);
+  g.status="completed";
+  assert.equal(progress(g,now+366*86400),"completed");
+  assert.equal(profile([g],now).seeds.length,1);
+  assert.equal(progress(game(2,{installed:false}),now),"backlog");
+});
+
+test("recent only contains played, visible, installed games, newest first",()=>{
+  const recent=recentGames([game(1,{last_played:1}),game(2,{hidden:true,last_played:2}),
+    game(3,{last_played:3,installed:false}),game(4),game(5,{last_played:8})]);
+  assert.deepEqual(recent.map(g=>g.id),[5,1]);
 });

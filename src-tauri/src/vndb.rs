@@ -53,7 +53,7 @@ pub async fn vndb_login(token: String) -> Result<String> {
 }
 
 #[tauri::command]
-pub async fn vndb_list(page: u32) -> Result<Value> {
+pub async fn vndb_list(page: u32, search: Option<String>, label: Option<u32>) -> Result<Value> {
     let Some((id, auth)) = ACCOUNT
         .lock()
         .as_ref()
@@ -61,10 +61,28 @@ pub async fn vndb_list(page: u32) -> Result<Value> {
     else {
         return msg("Sign in to VNDB first.");
     };
-    let data = http().post("https://api.vndb.org/kana/ulist")
+    let mut body = json!({"user":id,"fields":"id, vote, labels.id, labels.label, vn.title, vn.released, vn.length_minutes, vn.rating, vn.image.thumbnail, vn.image.sexual, vn.image.violence, vn.developers.name, vn.description",
+        "sort":"lastmod","reverse":true,"results":24,"page":page.max(1)});
+    let mut filters = vec![];
+    if let Some(term) = search.filter(|s| !s.trim().is_empty()) {
+        filters.push(json!(["search", "=", term.trim()]));
+    }
+    if let Some(id) = label.filter(|id| *id > 0) {
+        filters.push(json!(["label", "=", id]));
+    }
+    match filters.len() {
+        0 => {}
+        1 => body["filters"] = filters.pop().unwrap(),
+        _ => body["filters"] = json!(["and", filters[0], filters[1]]),
+    }
+    let data = http()
+        .post("https://api.vndb.org/kana/ulist")
         .header("Authorization", auth)
-        .json(&json!({"user":id,"fields":"id, vote, labels.id, labels.label, vn.title, vn.length_minutes",
-            "sort":"lastmod","reverse":true,"results":25,"page":page}))
-        .send().await?.error_for_status()?.json().await?;
+        .json(&body)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
     Ok(data)
 }

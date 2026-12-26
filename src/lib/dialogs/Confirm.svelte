@@ -5,7 +5,7 @@
 
   let { opts, resolve }: { opts: ConfirmOpts; resolve: (v: { ok: boolean; checked: boolean }) => void } = $props();
   let checked = $state(false);
-  function done(ok: boolean) { app.dialog = null; resolve({ ok, checked }); }
+  function done(ok: boolean) { resolve({ ok, checked }); app.dialog = null; }
 </script>
 
 <Modal title={opts.title} onclose={() => done(false)} width={460}>

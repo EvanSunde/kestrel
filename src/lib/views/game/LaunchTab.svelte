@@ -21,7 +21,13 @@
     const now = JSON.stringify(game);
     untrack(() => {
       if (now === base) return;
-      if (JSON.stringify(draft) === base) draft = JSON.parse(now);
+      // Keep unsaved launch options when progress changes in another part of the UI.
+      const before = JSON.parse(base);
+      const merged = JSON.parse(now);
+      for (const [field, value] of Object.entries($state.snapshot(draft))) {
+        if (JSON.stringify(value) !== JSON.stringify(before[field])) merged[field] = value;
+      }
+      draft = merged;
       base = now;
     });
   });

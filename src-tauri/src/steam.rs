@@ -119,7 +119,10 @@ pub fn installed_apps() -> Vec<SteamApp> {
             let appid: i64 = state.str("appid").and_then(|s| s.parse().ok()).unwrap_or(0);
             let title = state.str("name").unwrap_or("").to_string();
             let dir = state.str("installdir").unwrap_or("").to_string();
-            if appid == 0 || title.is_empty() { continue; }
+            if appid == 0 || title.is_empty() || dir.is_empty() { continue; }
+            // Steam keeps manifests during downloads and sometimes after removal.
+            let flags = state.str("StateFlags").and_then(|s| s.parse::<u32>().ok());
+            if flags.is_some_and(|f| f & 4 == 0) || !lib.join("common").join(&dir).is_dir() { continue; }
             let lower = title.to_lowercase();
             let is_tool = lower.starts_with("proton")
                 || lower.starts_with("steam linux runtime")

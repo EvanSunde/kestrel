@@ -2,7 +2,7 @@
   import { Compass, LibraryBig, ChartColumnBig, Cpu, Settings2, Square, Plus, RefreshCw } from "@lucide/svelte";
   import { app } from "../state.svelte";
   import { img } from "../api";
-  import { clock } from "../format";
+  import { ago, clock } from "../format";
   import Cover from "./Cover.svelte";
 
   const items = [
@@ -15,9 +15,7 @@
 
   const active = $derived(app.view.name === "game" ? "library" : app.view.name);
   const playing = $derived(Object.values(app.running).filter((r) => !r.tool));
-  const recent = $derived(
-    app.games.filter((g) => g.last_played && !g.hidden).sort((a, b) => (b.last_played ?? 0) - (a.last_played ?? 0)).slice(0, 5)
-  );
+  const recent = $derived(app.recent.slice(0, 5));
 </script>
 
 <nav class="rail" data-tauri-drag-region>
@@ -51,7 +49,7 @@
       {#each recent as g (g.id)}
         <button class="mini" onclick={() => app.go({ name: "game", id: g.id })} title={g.title}>
           <span class="thumb"><Cover game={g} mini /></span>
-          <span class="t">{g.title}</span>
+          <span class="detail"><span class="t">{g.title}</span><small>{ago(g.last_played)}</small></span>
           {#if app.running[g.id]}<i class="live"></i>{/if}
         </button>
       {/each}
@@ -91,12 +89,14 @@
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: auto; }
   :global(.spin) { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .recent { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); display: grid; gap: 2px; }
+  .recent { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); display: grid; gap: 6px; }
   .section { font-size: 12px; color: var(--faint); font-weight: 600; padding: 0 12px 6px; }
-  .mini { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 8px; border-radius: 9px; border: 0; background: transparent; color: var(--text-2); cursor: pointer; text-align: left; font-size: 13px; }
+  .mini { display: flex; align-items: center; gap: 12px; height: 62px; min-width:0; padding: 0 8px; border-radius: 9px; border: 0; background: transparent; color: var(--text-2); cursor: pointer; text-align: left; font-size: 13px; }
   .mini:hover { background: var(--raised); color: var(--text); }
-  .thumb { width: 22px; height: 30px; border-radius: 4px; overflow: hidden; flex-shrink: 0; font-size: 5px; }
-  .t { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb { width: 36px; height: 52px; border-radius: 6px; overflow: hidden; flex-shrink: 0; font-size: 5px; }
+  .detail { flex:1; min-width:0; display:grid; gap:3px }
+  .detail small { font-size:11.5px; color:var(--muted) }
+  .t { font-weight:600; color:var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .grow { flex: 1; min-height: 12px; }
   .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); display: inline-block; flex-shrink: 0; }
   .now { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }

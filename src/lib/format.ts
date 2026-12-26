@@ -22,6 +22,7 @@ export function ago(ts: number | null | undefined): string {
   const days = Math.round(d / 86400);
   if (days === 1) return "Yesterday";
   if (days < 7) return `${days} days ago`;
+  if (Math.round(days / 7) === 1) return "1 week ago";
   if (days < 60) return `${Math.round(days / 7)} weeks ago`;
   return new Date(ts * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }

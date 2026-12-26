@@ -213,6 +213,7 @@ pub async fn search(term: &str, source: &str) -> Result<Vec<SearchHit>> {
 
 pub async fn apply(game: &mut Game, source: &str, id: &str, sgdb_key: &str) -> Result<()> {
     match source {
+        "openvgdb" | "libretro" => crate::rom_metadata::apply(game,source,id).await,
         "gog" => apply_gog(game, id).await,
         "vndb" => apply_vndb(game, id).await,
         _ => apply_steam(game, id.parse().map_err(|_| crate::error::Error::Msg("Bad Steam app id".into()))?, sgdb_key).await,
@@ -222,6 +223,10 @@ pub async fn apply(game: &mut Game, source: &str, id: &str, sgdb_key: &str) -> R
 /// Automatic matching: known ids first, then Steam, then GOG, then (strict) VNDB.
 pub async fn auto_enrich(game: &mut Game, sgdb_key: &str) -> bool {
     use crate::models::GameKind;
+    if let Some(id) = game.metadata_source.strip_prefix("openvgdb:").map(str::to_owned) {
+        return crate::rom_metadata::apply(game,"openvgdb",&id).await.is_ok();
+    }
+    if game.origin == "rom" && matches!(game.metadata_source.as_str(),"gamelist"|"none"|"libretro") { return false; }
     if let Some(a) = game.steam_appid { return apply_steam(game, a, sgdb_key).await.is_ok(); }
     if let Some(id) = game.gog_id.clone() { if apply_gog(game, &id).await.is_ok() { return true; } }
     if let Some(id) = game.vndb_id.clone() { if apply_vndb(game, &id).await.is_ok() { return true; } }
@@ -283,7 +288,7 @@ async fn steam_assets(appid: i64) -> Assets {
 }
 
 /// Download the first URL that works to `dest` (extension taken from the URL).
-async fn fetch_first(urls: &[String], dest_stem: &Path) -> Option<PathBuf> {
+pub(crate) async fn fetch_first(urls: &[String], dest_stem: &Path) -> Option<PathBuf> {
     for url in urls {
         let Ok(resp) = http().get(url).send().await else { continue };
         if !resp.status().is_success() { continue; }
@@ -317,7 +322,7 @@ async fn sgdb(key: &str, kind: &str, appid: Option<i64>, title: &str, extra: &st
     v["data"].as_array().map(|a| a.iter().filter_map(|x| x["url"].as_str().map(String::from)).take(3).collect()).unwrap_or_default()
 }
 
-fn urlencode(s: &str) -> String {
+pub(crate) fn urlencode(s: &str) -> String {
     s.bytes().map(|b| match b {
         b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
         _ => format!("%{b:02X}"),

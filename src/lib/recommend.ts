@@ -1,14 +1,30 @@
 import type { Game, SearchHit } from "./api";
 
+// Keep derived progress out of saved game edits. Only completion and an
+// explicit drop need to survive a restart independently of session history.
+export const inactiveAfter = 30 * 86400;
+export function progress(g: Game, now: number, running = false) {
+  if (g.status === "completed") return "completed";
+  if (running) return "playing";
+  if (g.status === "dropped" || (!g.installed && (g.playtime > 0 || g.last_played))) return "dropped";
+  if (g.last_played && now - g.last_played < inactiveAfter) return "playing";
+  return "backlog";
+}
+
+export function recentGames(games: Game[]) {
+  return games.filter(g => g.installed && !g.hidden && g.last_played)
+    .sort((a,b) => b.last_played! - a.last_played!);
+}
+
 const key = (s:string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-const positive = (g:Game) => !g.hidden && g.status !== "dropped" && (g.rating ?? 3) >= 3;
+const positive = (g:Game, now:number) => !g.hidden && progress(g,now) !== "dropped" && (g.rating ?? 3) >= 3;
 
 // Cap each signal so a long idle game can't dominate the library.
 export function preference(g:Game, now:number) {
-  if (!positive(g)) return 0;
+  if (!positive(g,now)) return 0;
   const recent = g.last_played ? 3 / (1 + Math.max(0, now - g.last_played) / (30 * 86400)) : 0;
   return (g.favorite ? 6 : 0) + 3 * ((g.rating ?? 3) - 3)
-    + (g.status === "completed" ? 3 : g.status === "playing" ? 2 : 0)
+    + (g.status === "completed" ? 3 : progress(g,now) === "playing" ? 2 : 0)
     + Math.min(4, Math.log2(1 + g.playtime / 3600))
     + Math.min(3, Math.log2(1 + g.play_count)) + recent;
 }
@@ -24,6 +40,13 @@ function traits(g:Game): [string,string,number][] {
 
 export type Seed = { game:Game; weight:number };
 export function profile(games:Game[], now = Date.now()/1000) {
+  const frequencies = new Map<string,number>();
+  for (const g of games) {
+    if (!g.hidden) for (const [kind,name] of traits(g)) {
+      const id = kind + "/" + name.toLowerCase();
+      frequencies.set(id,(frequencies.get(id) ?? 0) + 1);
+    }
+  }
   const seeds = games.map(game => ({game, weight:preference(game,now)})).filter(s => s.weight > 0).sort((a,b) => b.weight-a.weight);
   // Retain the two strongest examples for each trait to avoid self-recommendations.
   const examples = new Map<string, Seed[]>();
@@ -34,23 +57,34 @@ export function profile(games:Game[], now = Date.now()/1000) {
       if (list.length < 2) { list.push(seed); examples.set(id,list); }
     }
   }
-  const picks = games.filter(g => positive(g) && g.installed && g.status !== "completed").map(game => {
-    let score = game.status === "backlog" ? 6 : !game.playtime ? 4 : game.status === "playing" ? 2 : 0;
-    let reason = game.status === "backlog" ? "On your backlog" : !game.playtime ? "Unplayed" : "Pick up again";
+  const picks = games.filter(g => positive(g,now) && g.installed && g.status !== "completed").map(game => {
+    const fresh = !game.last_played && !game.playtime;
+    let score = fresh ? (game.status === "backlog" ? 9 : 8) : progress(game,now) === "backlog" ? 5 : 0;
+    let reason = fresh ? "You haven’t tried this one yet" : progress(game,now) === "backlog" ? "Worth another look from your backlog" : "Continue where you left off";
     let strongest = 0;
     for (const [kind,name,factor] of traits(game)) {
-      const seed = examples.get(kind + "/" + name.toLowerCase())?.find(s => s.game.id !== game.id);
-      if (!seed) continue;
-      const value = seed.weight * factor;
-      score += value / 4;
+      const id = kind + "/" + name.toLowerCase();
+      const related = examples.get(id)?.filter(s => s.game.id !== game.id);
+      if (!related?.length) continue;
+      const seed = related[0];
+      const specificity = Math.log2(1 + games.length / (frequencies.get(id) ?? 1));
+      const value = (seed.weight + (related[1]?.weight ?? 0) * 0.35) * factor * specificity;
+      score += value / 10;
       if (value > strongest) {
         strongest = value;
-        reason = (kind === "studio" ? "Same studio as " : name + " like ") + seed.game.title;
+        reason = kind === "studio" ? "From the makers of " + seed.game.title :
+          name + " · Like " + seed.game.title;
       }
     }
     return {game,score,reason};
   }).sort((a,b) => b.score-a.score || a.game.playtime-b.game.playtime);
-  return { seeds:seeds.filter(s => s.game.steam_appid).slice(0,3), picks };
+  const used = new Set<number>();
+  const store = seeds.filter(({game}) => {
+    if (!game.steam_appid || used.has(game.steam_appid)) return false;
+    used.add(game.steam_appid);
+    return true;
+  });
+  return { seeds:store.slice(0,3), picks };
 }
 
 export function combine(games:Game[], groups:{seed?:Seed; hits:SearchHit[]}[]) {

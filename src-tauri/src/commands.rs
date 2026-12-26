@@ -26,17 +26,39 @@ pub fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings)
 
 // ---------- library ----------
 
-/// Fill in `installed`: files present (or Steam says installed) and not marked uninstalled.
-fn mark_installed(games: &mut [Game]) {
-    let steam: std::collections::HashSet<i64> = if games.iter().any(|g| g.kind == GameKind::Steam) {
-        steam::installed_apps().into_iter().map(|a| a.appid).collect()
-    } else { Default::default() };
-    for g in games.iter_mut() {
-        g.installed = !g.uninstalled && match g.kind {
-            GameKind::Steam => g.steam_appid.map(|a| steam.contains(&a)).unwrap_or(false),
-            _ => g.exe == "lutris" || (!g.exe.is_empty() && Path::new(&g.exe).exists()),
-        };
+// Read Steam manifests at most once per check and only for Steam libraries.
+#[derive(Default)]
+struct InstallCheck {
+    steam: Option<std::collections::HashSet<i64>>,
+}
+
+impl InstallCheck {
+    fn present(&mut self, kind: &GameKind, exe: &str, appid: Option<i64>, removed: bool) -> bool {
+        !removed && match kind {
+            GameKind::Steam => appid.is_some_and(|id| self.steam.get_or_insert_with(||
+                steam::installed_apps().into_iter().map(|a| a.appid).collect()
+            ).contains(&id)),
+            _ => exe == "lutris" || (!exe.is_empty() && Path::new(exe).is_file()),
+        }
     }
+}
+
+pub(crate) fn mark_installed(games: &mut [Game]) {
+    let mut check = InstallCheck::default();
+    for g in games {
+        g.installed = check.present(&g.kind, &g.exe, g.steam_appid, g.uninstalled);
+    }
+}
+
+#[tauri::command]
+pub async fn installation_state(state: State<'_, AppState>) -> Result<Vec<(i64, bool)>> {
+    let db = state.db.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut check = InstallCheck::default();
+        Ok(db.install_targets()?.into_iter().map(|(id, kind, exe, appid, removed)| {
+            (id, check.present(&kind, &exe, appid, removed))
+        }).collect())
+    }).await.map_err(anyhow::Error::from)?
 }
 
 #[tauri::command]
@@ -79,7 +101,7 @@ pub fn clear_ignored(state: State<AppState>) -> Result<usize> { state.db.clear_i
 pub async fn scan_library(app: AppHandle) -> Result<library::ScanResult> { library::scan_and_add(&app).await }
 
 #[tauri::command]
-pub async fn add_game(app: AppHandle, exe: String, title: Option<String>) -> Result<Game> {
+pub async fn add_game(app: AppHandle, exe: String, title: Option<String>, skip_metadata: Option<bool>) -> Result<Game> {
     let state = app.state::<AppState>();
     let p = PathBuf::from(&exe);
     if !p.is_file() { return msg("That file doesn't exist"); }
@@ -91,7 +113,7 @@ pub async fn add_game(app: AppHandle, exe: String, title: Option<String>) -> Res
     g.work_dir = parent.to_string_lossy().into();
     g.id = state.db.insert_game(&g)?;
     let _ = app.emit("library-changed", ());
-    if state.settings.read().auto_metadata {
+    if !skip_metadata.unwrap_or(false) && state.settings.read().auto_metadata {
         let app2 = app.clone();
         let id = g.id;
         tauri::async_runtime::spawn(async move { library::enrich(&app2, vec![id]).await });
@@ -158,8 +180,14 @@ pub async fn apply_metadata(app: AppHandle, id: i64, source: String, source_id: 
     let mut g = state.db.get_game(id)?;
     let key = state.settings.read().steamgriddb_key.clone();
     // Switching source: forget ids from the old one so refreshes use the new match.
-    match source.as_str() { "gog" => { g.steam_appid = None; g.vndb_id = None; } "vndb" => { g.steam_appid = None; g.gog_id = None; } _ => {} }
+    if source != "libretro" {
+        // Steam uses its app ID for launching even when the art comes from elsewhere.
+        if source != "steam" && g.kind != GameKind::Steam { g.steam_appid = None; }
+        if source != "gog" { g.gog_id = None; }
+        if source != "vndb" { g.vndb_id = None; g.vndb_minutes = None; }
+    }
     metadata::apply(&mut g, &source, &source_id, &key).await?;
+    if source == "libretro" && g.metadata_source == "none" { g.metadata_source = "libretro".into(); }
     if let Some(n) = name.filter(|n| !n.trim().is_empty()) { g.title = n; }
     state.db.update_game(&g)?;
     let _ = app.emit("game-updated", id);

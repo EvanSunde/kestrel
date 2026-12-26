@@ -10,6 +10,7 @@ mod metadata;
 mod models;
 mod online_fix;
 mod paths;
+mod rom_metadata;
 mod roms;
 mod runners;
 mod saves;
@@ -210,6 +211,7 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::list_games,
+            commands::installation_state,
             commands::get_game,
             commands::update_game,
             commands::delete_game,
@@ -218,6 +220,7 @@ pub fn run() {
             commands::add_game,
             commands::install_from_setup,
             commands::search_metadata,
+            rom_metadata::search_roms,
             commands::apply_metadata,
             commands::refresh_metadata,
             commands::set_custom_art,

@@ -1,5 +1,9 @@
 name: CI
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches-ignore: [main] # main runs these checks as part of Release
+
 jobs:
   check:
     runs-on: ubuntu-22.04

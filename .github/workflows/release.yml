@@ -1,34 +1,66 @@
-# Push a version tag to prepare a draft Linux release for review.
 name: Release
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: kestrel-stable
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   linux:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Prepare version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node scripts/release-version.mjs --auto)
+          tag="v$version"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            test "$(git rev-list -1 "$tag")" = "$GITHUB_SHA"
+            if [ "$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null || true)" = false ]; then
+              echo "Already published $tag"
+              echo "PUBLISHED=yes" >> "$GITHUB_ENV"
+            fi
+          elif ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "Prepare Kestrel $version"
+          fi
       - name: System dependencies
+        if: env.PUBLISHED != 'yes'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libudev-dev libayatana-appindicator3-dev patchelf
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
       - uses: dtolnay/rust-toolchain@stable
+        if: env.PUBLISHED != 'yes'
       - uses: Swatinem/rust-cache@v2
+        if: env.PUBLISHED != 'yes'
         with: { workspaces: src-tauri }
-      - run: npm ci
+      - name: Test frontend
+        if: env.PUBLISHED != 'yes'
+        run: npm ci && npm test && npm run check
       - name: Test backend
-        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+        if: env.PUBLISHED != 'yes'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
       - name: Build launcher
+        if: env.PUBLISHED != 'yes'
         run: npm run tauri build -- --no-bundle
       - name: Package and check the Arch binary
+        if: env.PUBLISHED != 'yes'
         run: |
           mkdir arch
           cp packaging/arch/PKGBUILD-bin arch/PKGBUILD
@@ -45,25 +77,44 @@ jobs:
             pacman -Qkk kestrel-launcher-bin
             cp ./*.pkg.tar.zst /pkg/
           '
-          test -f arch/kestrel-launcher-bin-"${GITHUB_REF_NAME#v}"-*-x86_64.pkg.tar.zst
-      - name: Stage Arch package in the draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Kestrel ${GITHUB_REF_NAME#v}" --generate-notes
-          fi
-          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft)" = true
-          cd arch
-          sha256sum *.pkg.tar.zst > SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" *.pkg.tar.zst SHA256SUMS --clobber
+          test -f arch/kestrel-launcher-bin-"$VERSION"-*-x86_64.pkg.tar.zst
       - name: Bundle other Linux formats
+        if: env.PUBLISHED != 'yes'
         run: npm run tauri bundle -- --bundles appimage,deb,rpm
-      - name: Attach bundles and checksums
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify release files
+        if: env.PUBLISHED != 'yes'
         run: |
-          cp src-tauri/target/release/bundle/{appimage/*.AppImage,deb/*.deb,rpm/*.rpm} arch/
-          cd arch
+          mkdir artifacts
+          cp arch/*.pkg.tar.zst src-tauri/target/release/bundle/{appimage/*.AppImage,deb/*.deb,rpm/*.rpm} artifacts/
+          cd artifacts
+          test -f "Kestrel_${VERSION}_amd64.AppImage"
+          test -f "Kestrel_${VERSION}_amd64.deb"
+          test -f "Kestrel-$VERSION-1.x86_64.rpm"
           sha256sum *.pkg.tar.zst *.AppImage *.deb *.rpm > SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" *.AppImage *.deb *.rpm SHA256SUMS --clobber
+          test "$(wc -l < SHA256SUMS)" = 4
+          sha256sum --check --strict SHA256SUMS
+      - name: Tag and publish complete release
+        if: env.PUBLISHED != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A newer main push gets its own run. Never overwrite it or move a tag.
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "Superseded by a newer push to main"
+            exit 0
+          fi
+          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git tag "$TAG" HEAD
+            git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            notes=(--generate-notes)
+            if [ -s "docs/releases/$TAG.md" ]; then
+              notes=(--notes-file "docs/releases/$TAG.md")
+            fi
+            gh release create "$TAG" --verify-tag --draft --title "Kestrel $VERSION" "${notes[@]}"
+          fi
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true
+          gh release upload "$TAG" artifacts/* --clobber
+          test "$(gh release view "$TAG" --json assets -q '.assets | length')" = 5
+          gh release edit "$TAG" --draft=false --latest

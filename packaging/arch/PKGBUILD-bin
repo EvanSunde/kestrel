@@ -1,6 +1,6 @@
 # Prebuilt Kestrel package. Install with: sudo pacman -U kestrel-launcher-bin-*.pkg.tar.zst
 pkgname=kestrel-launcher-bin
-pkgver=0.3.2
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Game launcher for Linux: managed GE-Proton, per-game prefixes, playtime stats, save backups, Big Picture mode"
 arch=('x86_64')

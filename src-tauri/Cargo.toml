@@ -1,6 +1,6 @@
 [package]
 name = "kestrel"
-version = "0.3.2"
+version = "0.4.0"
 description = "A fast, good-looking game launcher for Linux with managed Proton"
 authors = ["Kestrel contributors"]
 license = "MIT"

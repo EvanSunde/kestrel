@@ -11,5 +11,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
-      - run: npm ci && npm run check && npm run build
+      - run: npm ci && npm test && npm run check && npm run build
       - run: cargo test --manifest-path src-tauri/Cargo.toml --lib

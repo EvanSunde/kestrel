@@ -12,6 +12,7 @@
 <div class="card" class:running class:gone={!game.installed}>
   <button
     class="art"
+    data-nav-default
     onclick={() => app.go({ name: "game", id: game.id })}
     ondblclick={() => app.play(game.id)}
     oncontextmenu={(e) => { e.preventDefault(); oncontext?.(e, game); }}
@@ -27,7 +28,9 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="meta" onclick={() => app.go({ name: "game", id: game.id })}>
     <span class="title" title={game.title}>{game.title}</span>
-    <span class="sub num">{game.playtime ? duration(game.playtime, true) : !game.installed ? "Not installed" : game.kind === "steam" ? "Steam" : "New"}</span>
+    <span class="sub num">
+      {#if game.status !== "none"}<button class="status" data-status={game.status} onclick={(e) => { e.stopPropagation(); app.library(game.status); }}>{game.status}</button>{/if}
+      {game.playtime ? duration(game.playtime, true) : !game.installed ? "Not installed" : game.kind === "steam" ? "Steam" : "New"}</span>
   </div>
 </div>
 
@@ -51,5 +54,9 @@
   .gone-tag { position: absolute; left: 8px; bottom: 8px; font-size: 11.5px; font-weight: 650; padding: 3px 8px; border-radius: 6px; background: rgb(10 13 21 / 0.8); color: var(--text-2); }
   .meta { display: grid; gap: 1px; padding: 0 2px; min-width: 0; cursor: pointer; }
   .title { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { cursor:pointer; padding:0; background:none; border:none; color:var(--accent); text-transform:capitalize; margin-right:6px }
+  .status[data-status="completed"] { color:var(--ok) }
+  .status[data-status="dropped"] { color:var(--muted) }
+  .status:hover { text-decoration:underline }
   .sub { font-size: 12.5px; color: var(--muted); }
 </style>

@@ -92,6 +92,7 @@ export interface Game {
   metadata_source: string;
   gog_id: string | null;
   vndb_id: string | null;
+  vndb_minutes: number | null;
   imported_playtime: number;
   uninstalled: boolean;
   origin: string;
@@ -122,6 +123,7 @@ export interface Settings {
   watch_folders: boolean;
   auto_metadata: boolean;
   import_steam: boolean;
+  min_session_minutes: number;
   default_runner: string | null;
   check_runner_updates: boolean;
   auto_update_runner: boolean;

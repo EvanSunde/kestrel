@@ -1,8 +1,10 @@
+import { localDay } from "./format";
 import { api, on, pickFile, type Game, type ReleaseInfo, type RunnerProgress, type RunningInfo, type Settings, type Backup } from "./api";
 
 export type View =
   | { name: "library" }
   | { name: "game"; id: number; tab?: string }
+  | { name: "discover" }
   | { name: "stats" }
   | { name: "runners" }
   | { name: "settings" };
@@ -15,6 +17,7 @@ export interface UiState {
   libSort: "title" | "recent" | "playtime" | "added" | "release";
   libGenre: string;
   statsRange: number;
+  statsWeekly: boolean;
   settingsCat: string;
   runnersSource: string;
   gameTab: Record<string, string>;
@@ -25,7 +28,7 @@ export interface UiState {
 
 const UI_KEY = "kestrel.ui.v1";
 function loadUi(): UiState {
-  const d: UiState = { libFilter: "all", libSort: "recent", libGenre: "", statsRange: 30, settingsCat: "library", runnersSource: "ge", gameTab: {}, bpTab: "recent", bpGameId: null, scroll: {} };
+  const d: UiState = { libFilter: "all", libSort: "recent", libGenre: "", statsRange: 30, statsWeekly: false, settingsCat: "library", runnersSource: "ge", gameTab: {}, bpTab: "recent", bpGameId: null, scroll: {} };
   try { return { ...d, ...JSON.parse(localStorage.getItem(UI_KEY) ?? "{}") }; } catch { return d; }
 }
 
@@ -33,7 +36,10 @@ export function viewKey(v: View): string { return v.name === "game" ? `game:${v.
 
 export interface ConfirmOpts { title: string; body?: string; confirm?: string; danger?: boolean; check?: string }
 
+export type SessionQuery = { date: string; days: number; gameId?: number; weekday?: number; hour?: number };
+
 type Dialog =
+  | { kind: "sessions"; query: SessionQuery }
   | { kind: "add" }
   | { kind: "match"; id: number }
   | { kind: "confirm"; opts: ConfirmOpts; resolve: (v: { ok: boolean; checked: boolean }) => void }
@@ -41,6 +47,9 @@ type Dialog =
 
 class AppState {
   games = $state<Game[]>([]);
+  statsRevision = $state(0);
+  discoverUnplayed = $state(false);
+  discoverLimit = $state(12);
   settings = $state<Settings | null>(null);
   running = $state<Record<number, RunningInfo>>({});
   view = $state<View>({ name: "library" });
@@ -60,7 +69,11 @@ class AppState {
   ui = $state<UiState>(loadUi());
   /** The main scrolling area, registered by App so we can remember positions per section. */
   scroller: HTMLElement | null = null;
-  private history: View[] = [];
+  private history = $state.raw<View[]>([]);
+  private future = $state.raw<View[]>([]);
+  canBack = $derived(this.history.length > 0 || this.view.name !== "library");
+  canForward = $derived(this.future.length > 0);
+  returnGame: number | null = null;
   private toastId = 0;
 
   byId(id: number) { return this.games.find((g) => g.id === id); }
@@ -74,17 +87,47 @@ class AppState {
     this.rememberScroll();
     // Opening a game from a list starts at its top; returning to a section restores where you were.
     if (v.name === "game") delete this.ui.scroll[viewKey(v)];
-    this.history.push($state.snapshot(this.view) as View);
-    if (this.history.length > 30) this.history.shift();
+    this.history = [...this.history.slice(-29), $state.snapshot(this.view) as View];
+    this.future = [];
     this.view = v;
   }
 
   back(): boolean {
+    if (!this.canBack) return false;
     this.rememberScroll();
-    const prev = this.history.pop();
-    if (prev) { this.view = prev; return true; }
-    if (this.view.name !== "library") { this.view = { name: "library" }; return true; }
-    return false;
+    this.future = [...this.future, $state.snapshot(this.view) as View];
+    const prev = this.history.at(-1);
+    this.returnGame = this.view.name === "game" && prev?.name === "library" ? this.view.id : null;
+    this.history = this.history.slice(0, -1);
+    this.view = prev ?? { name: "library" };
+    return true;
+  }
+
+  forward() {
+    const next = this.future.at(-1);
+    if (!next) return;
+    this.rememberScroll();
+    this.history = [...this.history, $state.snapshot(this.view) as View];
+    this.future = this.future.slice(0, -1);
+    this.view = next;
+  }
+
+  recentSessions(g: Game) {
+    const day = g.last_played ? new Date(g.last_played * 1000) : new Date();
+    day.setDate(day.getDate() - 29);
+    this.sessions(localDay(day), 30, {gameId:g.id});
+  }
+
+  sessions(date: string, days = 1, filters: Partial<SessionQuery> = {}) {
+    this.dialog = { kind: "sessions", query: { date, days, ...filters } };
+  }
+
+  library(filter = "all", genre = "") {
+    this.search = "";
+    this.ui.libGenre = genre;
+    this.ui.libFilter = filter;
+    this.go({ name: "library" });
+    this.ui.scroll.library = 0;
   }
 
   toast(text: string, kind: Toast["kind"] = "info", action?: Toast["action"]) {
@@ -134,7 +177,7 @@ class AppState {
     const f = await pickFile(undefined, `Where is ${g.title}'s executable?`);
     if (!f) return;
     const dir = f.substring(0, f.lastIndexOf("/"));
-    const kind = f.toLowerCase().endsWith(".exe") ? "windows" : g.kind === "steam" ? "native" : g.kind;
+    const kind = g.origin === "rom" ? "native" : f.toLowerCase().endsWith(".exe") ? "windows" : g.kind === "steam" ? "native" : g.kind;
     await this.save({ ...g, exe: f, kind, work_dir: dir, install_dir: g.install_dir || dir, uninstalled: false });
     await this.refreshGame(id);
     this.toast(`${g.title} is ready to play`, "success");
@@ -205,11 +248,12 @@ class AppState {
       this.meta = p.done >= p.total ? null : p;
     });
     on<RunningInfo>("game-started", (i) => (this.running[i.game_id] = i));
-    on<{ game_id: number; duration: number; tool: boolean }>("game-stopped", (e) => {
+    on<{ game_id: number; duration: number; recorded: boolean; tool: boolean }>("game-stopped", (e) => {
       delete this.running[e.game_id];
+      if (e.recorded) this.statsRevision++;
       this.refreshGame(e.game_id);
       const g = this.byId(e.game_id);
-      if (!e.tool && g && e.duration >= 60) this.toast(`${g.title}: played ${Math.round(e.duration / 60)} min`, "success");
+      if (e.recorded && g) this.toast(`${g.title}: played ${Math.round(e.duration / 60)} min`, "success");
       if (!e.tool && g && e.duration < 8) this.toast(`${g.title} closed right away. Check the log for errors.`, "error", { label: "Open log", run: () => this.go({ name: "game", id: g.id, tab: "logs" }) });
     });
     // Measure only new bytes in this attempt, excluding any resumed prefix.

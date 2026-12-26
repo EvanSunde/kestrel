@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type Overview } from "../api";
   import { app } from "../state.svelte";
-  import { duration, hours, ago, date } from "../format";
+  import { duration, hours, ago, date, localDay } from "../format";
   import Cover from "../components/Cover.svelte";
   import Tip, { show, hide } from "../components/Tip.svelte";
 
@@ -15,7 +15,7 @@
   let o = $state<Overview | null>(null);
   let showTable = $state(false);
 
-  $effect(() => { range; app.games.length; api.stats(range).then((r) => (o = r)); });
+  $effect(() => { let active = true; app.games; app.statsRevision; api.stats(range).then((r) => { if (active) o = r; }); return () => { active = false; }; });
 
   const delta = $derived(o && o.prev_range_total > 0 ? Math.round(((o.range_total - o.prev_range_total) / o.prev_range_total) * 100) : null);
 
@@ -40,24 +40,35 @@
     const max = vals.length ? vals[Math.floor(vals.length * 0.9)] || vals[vals.length - 1] : 1;
     return { weeks, months, max };
   });
+  function latest(el: HTMLElement) {
+    const frame = requestAnimationFrame(() => el.scrollLeft = el.scrollWidth);
+    return { destroy: () => cancelAnimationFrame(frame) };
+  }
   function level(s: number) {
     if (!s) return 0;
     const r = s / heat.max;
     return r < 0.25 ? 1 : r < 0.5 ? 2 : r < 0.8 ? 3 : 4;
   }
 
-  // Bars over the selected range (daily, or weekly for a year).
+  const byWeek = $derived(app.ui.statsWeekly || range === 365);
   const bars = $derived.by(() => {
-    if (!o) return [];
-    const days = o.days.slice(-range);
-    if (range <= 90) return days.map((d) => ({ label: new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: range <= 7 ? "short" : undefined, month: "short", day: "numeric" }), seconds: d.seconds }));
-    const out: { label: string; seconds: number }[] = [];
-    for (let i = 0; i < days.length; i += 7) {
-      const chunk = days.slice(i, i + 7);
-      out.push({ label: "Week of " + new Date(chunk[0].date + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }), seconds: chunk.reduce((a, b) => a + b.seconds, 0) });
+    const out: { date: string; days: number; label: string; seconds: number }[] = [];
+    for (const d of o?.days.slice(-range) ?? []) {
+      const day = new Date(d.date + "T12:00:00");
+      if (!byWeek || !out.length || day.getDay() === 1) {
+        out.push({ date: d.date, days: 0, seconds: 0, label: day.toLocaleDateString(undefined, { month: "short", day: "numeric" }) });
+      }
+      const bar = out[out.length - 1];
+      bar.days++;
+      bar.seconds += d.seconds;
+      if (byWeek && bar.days > 1) bar.label = bar.label.split(" – ")[0] + " – " + day.toLocaleDateString(undefined, { month: "short", day: "numeric" });
     }
     return out;
   });
+  function inspect(filters: { hour?: number; weekday?: number } = {}) {
+    hide();
+    if (o) app.sessions(o.days[o.days.length - o.range_days].date, o.range_days, filters);
+  }
   const barMax = $derived(Math.max(60, ...bars.map((b) => b.seconds)));
   const yTicks = $derived.by(() => {
     const h = barMax / 3600;
@@ -92,7 +103,7 @@
   {:else if o.total_sessions === 0 && o.total_playtime === 0}
     <section class="empty panel">
       <h2>Nothing to count yet</h2>
-      <p class="muted">Play something from your library. Kestrel records every session, from launch until the last game process exits, so the numbers here are accurate.</p>
+      <p class="muted">Play something from your library. Sessions of at least {app.settings?.min_session_minutes ?? 3} minutes count toward playtime.</p>
     </section>
   {:else}
     <section class="top">
@@ -109,11 +120,12 @@
       </div>
       <div class="tiles">
         <div class="tile"><span class="v num">{hours(o.total_playtime)}<small>h</small></span><span class="k">All time</span></div>
-        <div class="tile"><span class="v num">{o.games_played}<small>/ {o.library_size}</small></span><span class="k">Games played</span></div>
+        <button class="tile" onclick={() => app.library("played")}><span class="v num">{o.games_played}<small>/ {o.library_size}</small></span><span class="k">Games played</span></button>
         <div class="tile"><span class="v num">{o.current_streak}<small>{o.current_streak === 1 ? "day" : "days"}</small></span><span class="k">Current streak</span></div>
         <div class="tile"><span class="v num">{o.longest_streak}<small>{o.longest_streak === 1 ? "day" : "days"}</small></span><span class="k">Longest streak</span></div>
-        <div class="tile"><span class="v num">{duration(o.avg_session, true)}</span><span class="k">Average session</span></div>
-        <div class="tile"><span class="v num">{o.completed}</span><span class="k">Completed, {o.backlog} in backlog</span></div>
+        <div class="tile"><span class="v num">{duration(o.avg_session)}</span><span class="k">Average session</span></div>
+        <div class="tile"><button class="link" onclick={() => app.library("completed")}>{o.completed} completed</button>
+          <button class="link" onclick={() => app.library("backlog")}>{o.backlog} in backlog</button></div>
       </div>
     </section>
 
@@ -121,7 +133,7 @@
       <div class="card-head"><h2>Daily activity</h2><span class="hint">Last 12 months. Days with at least 5 minutes count toward streaks.</span></div>
       <div class="heat-wrap">
         <div class="heat-days" aria-hidden="true"><span></span><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span></span></div>
-        <div class="heat-scroll">
+        <div class="heat-scroll" use:latest>
           <div class="heat-months" style="grid-template-columns: repeat({heat.weeks.length}, 14px)">
             {#each heat.months as m}<span style="grid-column:{m.i + 1}">{m.label}</span>{/each}
           </div>
@@ -130,9 +142,9 @@
               <div class="col">
                 {#each w as d}
                   {#if d}
-                    <span class="cell l{level(d.seconds)}" role="img" aria-label="{d.date}: {duration(d.seconds)}"
+                    <button class="cell l{level(d.seconds)}" onclick={() => { hide(); app.sessions(d.date); }} aria-label="{d.date}: {duration(d.seconds)}"
                       onmouseenter={(e) => show(e, new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }), d.seconds ? duration(d.seconds) : "No play")}
-                      onmouseleave={hide}></span>
+                      onmouseleave={hide}></button>
                   {:else}<span class="cell blank"></span>{/if}
                 {/each}
               </div>
@@ -145,14 +157,19 @@
 
     <section class="panel card">
       <div class="card-head">
-        <h2>{range <= 90 ? "Hours per day" : "Hours per week"}</h2>
+        <h2>{!byWeek ? "Hours per day" : "Hours per week"}</h2>
+        <div class="seg">
+          <button disabled={range === 365} class:on={!byWeek} onclick={() => app.ui.statsWeekly = false}>Daily</button>
+          <button class:on={byWeek} onclick={() => app.ui.statsWeekly = true}>Weekly</button>
+        </div>
+        <button class="btn sm" onclick={() => inspect()}>{o.range_sessions} sessions</button>
         <button class="btn sm ghost" onclick={() => (showTable = !showTable)}>{showTable ? "Show chart" : "Show as table"}</button>
       </div>
       {#if showTable}
         <div class="table-wrap">
           <table>
-            <thead><tr><th>{range <= 90 ? "Day" : "Week"}</th><th class="r">Played</th></tr></thead>
-            <tbody>{#each [...bars].reverse() as b}<tr><td>{b.label}</td><td class="r num">{b.seconds ? duration(b.seconds) : "—"}</td></tr>{/each}</tbody>
+            <thead><tr><th>{!byWeek ? "Day" : "Week"}</th><th class="r">Played</th></tr></thead>
+            <tbody>{#each [...bars].reverse() as b}<tr><td><button class="link" onclick={() => app.sessions(b.date,b.days)}>{b.label}</button></td><td class="r num">{b.seconds ? duration(b.seconds) : "—"}</td></tr>{/each}</tbody>
           </table>
         </div>
       {:else}
@@ -162,7 +179,7 @@
             {#each yTicks as t}<i class="grid" style="bottom:{(t * 3600 / barMax) * 100}%"></i>{/each}
             <div class="bars" style="gap:{bars.length > 60 ? 1 : 2}px">
               {#each bars as b}
-                <button class="bar-hit" tabindex="-1" onmouseenter={(e) => show(e, b.label, b.seconds ? duration(b.seconds) : "No play")} onmouseleave={hide} aria-label="{b.label}: {duration(b.seconds)}">
+                <button class="bar-hit" onclick={() => { hide(); app.sessions(b.date,b.days); }} onmouseenter={(e) => show(e, b.label, b.seconds ? duration(b.seconds) : "No play")} onmouseleave={hide} aria-label="{b.label}: {duration(b.seconds)}">
                   <span class="bar" style="height:{(b.seconds / barMax) * 100}%"></span>
                 </button>
               {/each}
@@ -201,7 +218,7 @@
           <ul class="hbars">
             {#each o.genres.slice(0, 9) as g}
               <li onmouseenter={(e) => show(e, g.genre, duration(g.seconds))} onmouseleave={hide}>
-                <span class="hl">{g.genre}</span>
+                <button class="link hl" onclick={() => { hide(); app.library("all",g.genre); }}>{g.genre}</button>
                 <span class="track"><span class="fill" style="width:{(g.seconds / genreMax) * 100}%"></span></span>
                 <span class="num hv">{duration(g.seconds, true)}</span>
               </li>
@@ -213,10 +230,10 @@
 
     <div class="two">
       <section class="panel card">
-        <div class="card-head"><h2>Time of day</h2><span class="hint">You play most around {peakHour}:00</span></div>
+        <div class="card-head"><h2>Time of day</h2><span class="hint">{o.range_total ? "You play most around " + peakHour + ":00" : "No play in this period"}</span></div>
         <div class="mini-bars">
           {#each o.hours as h, i}
-            <button class="mb-hit" tabindex="-1" onmouseenter={(e) => show(e, `${i}:00 to ${i + 1}:00`, duration(h))} onmouseleave={hide} aria-label="{i}:00, {duration(h)}">
+            <button class="mb-hit" onclick={() => inspect({hour:i})} onmouseenter={(e) => show(e, `${i}:00 to ${i + 1}:00`, duration(h))} onmouseleave={hide} aria-label="{i}:00, {duration(h)}">
               <span class="bar" style="height:{(h / hourMax) * 100}%"></span>
             </button>
           {/each}
@@ -227,7 +244,7 @@
         <div class="card-head"><h2>Day of week</h2></div>
         <div class="mini-bars wd">
           {#each o.weekdays as h, i}
-            <button class="mb-hit" tabindex="-1" onmouseenter={(e) => show(e, wd[i], duration(h))} onmouseleave={hide} aria-label="{wd[i]}, {duration(h)}">
+            <button class="mb-hit" onclick={() => inspect({weekday:i})} onmouseenter={(e) => show(e, wd[i], duration(h))} onmouseleave={hide} aria-label="{wd[i]}, {duration(h)}">
               <span class="bar" style="height:{(h / wdMax) * 100}%"></span>
             </button>
           {/each}
@@ -241,7 +258,7 @@
         <div class="card-head"><h2>Recent sessions</h2></div>
         <ul class="sessions">
           {#each o.recent as s}
-            <li><button onclick={() => app.go({ name: "game", id: s.game_id })}><span class="st">{s.title}</span><span class="hint">{date(s.started_at)}</span><span class="num">{duration(s.duration)}</span></button></li>
+            <li><button onclick={() => app.sessions(localDay(new Date(s.started_at * 1000)))}><span class="st">{s.title}</span><span class="hint">{date(s.started_at)}</span><span class="num">{duration(s.duration)}</span></button></li>
           {/each}
         </ul>
       </section>
@@ -253,7 +270,7 @@
           {/each}
         </ul>
         {#if o.longest_session}
-          <p class="longest">Longest session: <b>{duration(o.longest_session.duration)}</b> of {o.longest_session.title}, {new Date(o.longest_session.started_at * 1000).toLocaleDateString()}</p>
+          <button class="longest link" onclick={() => app.sessions(localDay(new Date(o!.longest_session!.started_at * 1000)), 1, {gameId:o!.longest_session!.game_id})}>Longest session · <b>{duration(o.longest_session.duration)}</b> of {o.longest_session.title}, {new Date(o.longest_session.started_at * 1000).toLocaleDateString()}</button>
         {/if}
       </section>
     </div>
@@ -261,11 +278,15 @@
 </div>
 
 <style>
-  .stats { padding: 8px 36px 60px; display: grid; gap: 22px; align-content: start; max-width: 1320px; }
-  header { display: flex; justify-content: space-between; align-items: flex-end; }
-  .seg { display: flex; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
-  .seg button { border: 0; background: transparent; color: var(--muted); height: 30px; padding: 0 14px; border-radius: 7px; cursor: pointer; font-weight: 600; }
-  .seg button.on { background: var(--raised-2); color: var(--text); }
+  .link, button.tile, button.cell { cursor:pointer; text-align:left; border:0 }
+  .link { background:none; padding:0 }
+  .link:hover,button.tile:hover { color:var(--accent) }
+  button.cell { padding:0 }
+  button.cell:hover { outline:2px solid var(--accent) }
+
+  .stats { grid-template-columns:minmax(0,1fr); padding: 8px 36px 60px; display: grid; gap: 22px; align-content: start; max-width: 1320px; }
+  header { display: flex; flex-wrap:wrap; gap:12px; justify-content: space-between; align-items: flex-end; }
+
   .empty { padding: 28px; display: grid; gap: 10px; max-width: 620px; }
 
   .top { display: grid; grid-template-columns: minmax(280px, 0.9fr) 2fr; gap: 28px; align-items: center; padding: 6px 0 4px; }
@@ -283,8 +304,8 @@
   .tile .v small { font-size: 13px; color: var(--muted); margin-left: 5px; font-weight: 550; letter-spacing: 0; }
   .tile .k { font-size: 12.5px; color: var(--muted); }
 
-  .card { padding: 20px 22px; display: grid; gap: 14px; align-content: start; }
-  .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+  .card { min-width:0; grid-template-columns:minmax(0,1fr); padding: 20px 22px; display: grid; gap: 14px; align-content: start; }
+  .card-head { flex-wrap:wrap; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
   .card-head h2 { font-size: 17px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
 
@@ -312,8 +333,8 @@
   .plot { position: relative; flex: 1; border-bottom: 1px solid var(--line); }
   .grid { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line-soft); }
   .bars { position: absolute; inset: 0; display: flex; align-items: flex-end; }
-  .bar-hit, .mb-hit { flex: 1; height: 100%; display: flex; align-items: flex-end; border: 0; padding: 0; background: transparent; cursor: default; min-width: 0; }
-  .bar { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 0; transition: filter 0.12s; }
+  .bar-hit, .mb-hit { flex: 1; height: 100%; display: flex; align-items: flex-end; border: 0; padding: 0; background: transparent; cursor: pointer; min-width: 0; }
+  .bar { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 0; transition: filter 0.12s, height 180ms var(--ease); }
   .bar-hit:hover .bar, .mb-hit:hover .bar { filter: brightness(1.18); }
   .bar-hit:hover, .mb-hit:hover { background: rgb(255 255 255 / 0.03); }
   .xaxis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--faint); padding-left: 40px; }
@@ -348,5 +369,6 @@
   .st { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .longest { font-size: 13px; color: var(--muted); margin-top: 6px; }
   .longest b { color: var(--text); }
+  @media (max-width: 900px) { .tiles { grid-template-columns:repeat(2,1fr) } .stats { padding-inline:20px } }
   @media (max-width: 1150px) { .top, .two { grid-template-columns: 1fr; } }
 </style>

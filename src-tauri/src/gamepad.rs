@@ -1,5 +1,4 @@
 //! Controller input via gilrs → "gamepad" events for the UI's spatial navigation.
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gilrs::{Axis, Button, EventType, Gilrs};
@@ -38,7 +37,42 @@ fn name(b: Button) -> Option<&'static str> {
 }
 
 const REPEAT_DELAY: Duration = Duration::from_millis(380);
-const REPEAT_RATE: Duration = Duration::from_millis(95);
+const REPEAT_RATE: Duration = Duration::from_millis(155);
+
+// Lock to one axis until it returns to the inner dead zone. Diagonal noise
+// must not alternate between two directions or start two repeat timers.
+#[derive(Default)]
+struct Stick {
+    x: f32,
+    y: f32,
+    direction: Option<&'static str>,
+}
+
+impl Stick {
+    fn update(&mut self, axis: Axis, value: f32) -> Option<&'static str> {
+        match axis {
+            Axis::LeftStickX => self.x = value,
+            Axis::LeftStickY => self.y = value,
+            _ => return self.direction,
+        }
+        let held = match self.direction {
+            Some("left") => -self.x,
+            Some("right") => self.x,
+            Some("up") => self.y,
+            Some("down") => -self.y,
+            _ => 0.0,
+        };
+        if held > 0.38 { return self.direction; }
+        self.direction = if self.x.abs().max(self.y.abs()) < 0.68 {
+            None
+        } else if self.x.abs() >= self.y.abs() {
+            Some(if self.x > 0.0 { "right" } else { "left" })
+        } else {
+            Some(if self.y > 0.0 { "up" } else { "down" })
+        };
+        self.direction
+    }
+}
 
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || {
@@ -46,71 +80,52 @@ pub fn spawn(app: AppHandle) {
             Ok(g) => g,
             Err(e) => { log::warn!("controller support unavailable: {e}"); return; }
         };
-        // held direction/button → (next repeat time)
-        let mut held: HashMap<&'static str, Instant> = HashMap::new();
-        let mut stick: Option<&'static str> = None;
+        let mut held: Option<(&'static str, Instant)> = None;
+        let mut dpad = None;
+        let mut stick = Stick::default();
         loop {
-            // Sleep until input or the next held direction needs repeating.
-            let timeout = held.values().min().map(|next| next.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)));
+            let timeout = held.map(|(_, next)| next.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)));
             let event = gilrs.next_event_blocking(timeout);
-            if event.is_none() && held.is_empty() { continue; }
+            if event.is_none() && held.is_none() { continue; }
             let game_running = app.state::<AppState>().running.lock().values().any(|r| !r.tool);
             let focused = !game_running && app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
-            if !focused {
-                held.clear();
-                stick = None;
+            if !focused || event.as_ref().is_some_and(|e| matches!(e.event, EventType::Connected | EventType::Disconnected)) {
+                held = None;
+                stick = Stick::default();
+                dpad = None;
             }
             if let Some(ev) = event {
                 match ev.event {
-                    EventType::Connected | EventType::Disconnected => {
-                        held.clear();
-                        stick = None;
-                        let _ = app.emit("gamepads-changed", ());
+                    EventType::Connected | EventType::Disconnected => { let _ = app.emit("gamepads-changed", ()); }
+                    EventType::ButtonPressed(Button::Mode, _) if !game_running => {
+                        crate::tray::show_window(&app);
+                        let _ = app.emit("gamepad", PadEvent { button: "guide", repeat: false });
                     }
-                    EventType::ButtonPressed(b, _) => {
-                        let Some(n) = name(b) else { continue };
-                        if n == "guide" && !game_running {
-                            crate::tray::show_window(&app);
-                            let _ = app.emit("gamepad", PadEvent { button: n, repeat: false });
-                            continue;
-                        }
-                        if !focused { continue; }
-                        let _ = app.emit("gamepad", PadEvent { button: n, repeat: false });
-                        if matches!(n, "up" | "down" | "left" | "right") { held.insert(n, Instant::now() + REPEAT_DELAY); }
-                    }
-                    EventType::ButtonReleased(b, _) => { if let Some(n) = name(b) { held.remove(n); } }
-                    EventType::AxisChanged(axis, v, _) => {
-                        if !focused { continue; }
-                        let dir = match axis {
-                            Axis::LeftStickX if v > 0.6 => Some("right"),
-                            Axis::LeftStickX if v < -0.6 => Some("left"),
-                            Axis::LeftStickY if v > 0.6 => Some("up"),
-                            Axis::LeftStickY if v < -0.6 => Some("down"),
-                            Axis::LeftStickX | Axis::LeftStickY if v.abs() < 0.35 => {
-                                if let Some(s) = stick { let horiz = matches!(s, "left" | "right"); if horiz == (axis == Axis::LeftStickX) { held.remove(s); stick = None; } }
-                                None
-                            }
-                            _ => None,
-                        };
-                        if let Some(d) = dir {
-                            if stick != Some(d) {
-                                if let Some(s) = stick { held.remove(s); }
-                                stick = Some(d);
-                                let _ = app.emit("gamepad", PadEvent { button: d, repeat: false });
-                                held.insert(d, Instant::now() + REPEAT_DELAY);
+                    EventType::ButtonPressed(b, _) if focused => {
+                        if let Some(button) = name(b) {
+                            if matches!(button, "up" | "down" | "left" | "right") {
+                                dpad = Some(button);
+                            } else {
+                                let _ = app.emit("gamepad", PadEvent { button, repeat: false });
                             }
                         }
                     }
+                    EventType::ButtonReleased(b, _) if name(b) == dpad => dpad = None,
+                    EventType::AxisChanged(axis, value, _) if focused => { stick.update(axis, value); }
                     _ => {}
                 }
             }
+            let Some(button) = dpad.or(stick.direction) else { held = None; continue };
             let now = Instant::now();
-            for (n, next) in held.iter_mut() {
-                if now >= *next {
-                    let _ = app.emit("gamepad", PadEvent { button: n, repeat: true });
-                    *next = now + REPEAT_RATE;
+            let repeat = match held {
+                Some((prev, next)) if prev == button => {
+                    if now < next { continue; }
+                    true
                 }
-            }
+                _ => false,
+            };
+            let _ = app.emit("gamepad", PadEvent { button, repeat });
+            held = Some((button, now + if repeat { REPEAT_RATE } else { REPEAT_DELAY }));
         }
     });
 }
@@ -119,5 +134,22 @@ pub fn list() -> Vec<PadInfo> {
     match Gilrs::new() {
         Ok(g) => g.gamepads().map(|(id, p)| PadInfo { id: usize::from(id), name: p.name().to_string() }).collect(),
         Err(_) => vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn diagonal_noise_and_release_do_not_skip_steps() {
+        let mut s = Stick::default();
+        assert_eq!(s.update(Axis::LeftStickX, 0.5), None);
+        assert_eq!(s.update(Axis::LeftStickX, 0.8), Some("right"));
+        assert_eq!(s.update(Axis::LeftStickY, 0.9), Some("right"));
+        assert_eq!(s.update(Axis::LeftStickX, 0.4), Some("right"));
+        assert_eq!(s.update(Axis::LeftStickX, 0.1), Some("up"));
+        assert_eq!(s.update(Axis::LeftStickY, 0.0), None);
+        assert_eq!(s.update(Axis::LeftStickY, -1.0), Some("down"));
+        assert_eq!(s.update(Axis::LeftStickY, 1.0), Some("up"));
     }
 }

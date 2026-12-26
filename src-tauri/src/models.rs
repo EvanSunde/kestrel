@@ -142,16 +142,18 @@ pub struct Game {
     pub gog_id: Option<String>,
     #[serde(default)]
     pub vndb_id: Option<String>,
+    #[serde(default)]
+    pub vndb_minutes: Option<i64>,
     /// Hours brought in from Lutris/Steam (already included in `playtime`).
     #[serde(default)]
     pub imported_playtime: i64,
     /// Marked as not installed (e.g. imported from Lutris without files).
     #[serde(default)]
     pub uninstalled: bool,
-    /// Where the entry came from: scan | manual | steam | lutris | installer
+    /// Where the entry came from: scan | manual | steam | lutris | installer | rom
     #[serde(default)]
     pub origin: String,
-    /// Id in the origin (e.g. the Lutris game id).
+    /// Source identifier, or the selected emulator executable for a ROM.
     #[serde(default)]
     pub origin_ref: String,
     /// Computed when listing: are the game's files there?
@@ -203,6 +205,7 @@ impl Game {
             metadata_source: "none".into(),
             gog_id: None,
             vndb_id: None,
+            vndb_minutes: None,
             imported_playtime: 0,
             uninstalled: false,
             origin: String::new(),

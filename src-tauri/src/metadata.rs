@@ -80,11 +80,15 @@ pub async fn auto_match(title: &str) -> Result<Option<SearchHit>> {
 
 // ---------- GOG ----------
 
-pub async fn search_gog(term: &str) -> Result<Vec<SearchHit>> {
-    let v: Value = http()
+pub(crate) async fn gog_catalog(term: &str) -> Result<Value> {
+    Ok(http()
         .get("https://catalog.gog.com/v1/catalog")
         .query(&[("limit", "10"), ("query", &format!("like:{term}")), ("order", "desc:score"), ("productType", "in:game,pack"), ("countryCode", "US"), ("locale", "en-US"), ("currencyCode", "USD")])
-        .send().await?.json().await?;
+        .send().await?.error_for_status()?.json().await?)
+}
+
+pub async fn search_gog(term: &str) -> Result<Vec<SearchHit>> {
+    let v = gog_catalog(term).await?;
     let mut hits: Vec<SearchHit> = v["products"].as_array().cloned().unwrap_or_default().iter().filter_map(|p| {
         let name = p["title"].as_str()?.to_string();
         Some(SearchHit {
@@ -175,6 +179,7 @@ pub async fn apply_vndb(game: &mut Game, id: &str) -> Result<()> {
     let r = &v["results"][0];
     if r.is_null() { return msg("VNDB has no entry with that id"); }
     game.vndb_id = Some(id.to_string());
+    game.vndb_minutes = r["length_minutes"].as_i64().filter(|n| *n > 0);
     // VNDB descriptions use BBCode: [url=...]text[/url], [b], [i], [spoiler].
     let bb = regex::Regex::new(r"(?s)\[spoiler\].*?\[/spoiler\]|\[/?[a-z]+(=[^\]]*)?\]").unwrap();
     let desc = bb.replace_all(r["description"].as_str().unwrap_or(""), "").trim().to_string();

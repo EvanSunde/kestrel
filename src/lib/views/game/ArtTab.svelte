@@ -24,7 +24,7 @@
   <div class="actions">
     <button class="btn primary" onclick={() => (app.dialog = { kind: "match", id: game.id })}><Search size={16} /> Find the right game</button>
     <button class="btn" onclick={refresh} disabled={busy || game.metadata_source === "none"}><RefreshCw size={16} class={busy ? "spin" : ""} /> Refresh info & art</button>
-    <span class="hint">{({ steam: `Info from Steam (app ${game.steam_appid})`, gog: `Info from GOG (product ${game.gog_id})`, vndb: `Info from VNDB (${game.vndb_id})`, steamgriddb: "Art from SteamGridDB" } as Record<string, string>)[game.metadata_source] ?? "Not matched to a store page"}{app.settings?.steamgriddb_key ? ". SteamGridDB fills in missing art." : ""}</span>
+    <span class="hint">{({ steam: `Info from Steam (app ${game.steam_appid})`, gog: `Info from GOG (product ${game.gog_id})`, vndb: `Info from VNDB (${game.vndb_id})`, steamgriddb: "Art from SteamGridDB", gamelist: "Info from local gamelist.xml" } as Record<string, string>)[game.metadata_source] ?? "Not matched to a store page"}{app.settings?.steamgriddb_key ? ". SteamGridDB fills in missing art." : ""}</span>
   </div>
 
   <div class="slots">

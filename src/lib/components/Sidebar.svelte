@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { LibraryBig, ChartColumnBig, Cpu, Settings2, Square, Plus, RefreshCw } from "@lucide/svelte";
+  import { Compass, LibraryBig, ChartColumnBig, Cpu, Settings2, Square, Plus, RefreshCw } from "@lucide/svelte";
   import { app } from "../state.svelte";
   import { img } from "../api";
   import { clock } from "../format";
@@ -7,6 +7,7 @@
 
   const items = [
     { name: "library", label: "Library", icon: LibraryBig },
+    { name: "discover", label: "Discover", icon: Compass },
     { name: "stats", label: "Statistics", icon: ChartColumnBig },
     { name: "runners", label: "Wine & Proton", icon: Cpu },
     { name: "settings", label: "Settings", icon: Settings2 },
